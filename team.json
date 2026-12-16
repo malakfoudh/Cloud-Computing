@@ -3,18 +3,18 @@
   "name": "Malak Mahmoud",
   "id": "245229",
   "email": "malak.mahmoud6@msa.edu.eg",
-  "role": "Dataset generation and preprocessing, S3 data organisation, cloud runs, live demo"
+  "role": "Project lead: AWS deployment, dataset and S3 storage, EC2 experiment run, live demo, report and code repository"
  },
  {
   "name": "Mohamed Hany",
   "id": "246631",
   "email": "mohamed.hany28@msa.edu.eg",
-  "role": "AWS architecture, IAM/security, deployment scripts, Lambda API and its performance test"
+  "role": "Presentation and explanation of the AWS architecture, security and cloud performance"
  },
  {
   "name": "Omar Abdelrahman",
   "id": "247923",
   "email": "omar.abdelrahman6@msa.edu.eg",
-  "role": "Baseline rules, proposed risk model, experiments, evaluation metrics and figures"
+  "role": "Presentation and explanation of the baseline, the proposed risk model and the results"
  }
 ]
