@@ -485,14 +485,14 @@ def build(results, out_path):
                                + 3 * PRICE["ddb_wru"] + PRICE["ddb_rru"])
         load_cost = ds["users"] * PRICE["ddb_wru"]
     set_text(P_("[Report the cloud resources consumed"), (
-        f"The complete EC2 job ran for {total_s / 60:.1f} min on a {itype} instance billed at "
+        f"The complete EC2 job ran for {total_s / 60:.1f} min on a {itype} instance priced at "
         f"${hourly:.4f} per hour, which is ${job_cost:.4f} per run. Storage is about 60 MB in S3 "
         f"(${0.06 * PRICE['s3_gb_month']:.4f} per month). The {lat_reqs:,} requests of the load test cost about "
         f"${lam_cost:.4f} in {'Lambda and S3' if s3_mode else 'Lambda, API Gateway and DynamoDB'} request charges. "
         f"Loading {ds['users']:,} profiles costs {ds['users']:,} {'S3' if s3_mode else 'DynamoDB'} writes (${load_cost:.4f}). "
         "Even with repeated runs during development the estimated total stays well below one US "
-        "dollar" + ("" if personal else ", inside the AWS Academy credit") + ". Prices are us-east-1 on-demand list prices; "
-        "billing screenshots are attached in the appendix."))
+        "dollar" + ". These are estimates from measured usage and us-east-1 on-demand list prices, not billed amounts" +
+        ("" if personal else "; the AWS Academy Sandbox showed us no budget or billing figures") + "."))
 
     # ---- V. Methodology ----
     set_text(P_("[Describe the baseline solution"), (
@@ -782,14 +782,15 @@ def build(results, out_path):
         "Configuration details": f"Configuration: {region}, {itype}, Lambda Python 3.12 / 512 MB, seed 42, "
                                  f"Python {env['python']}, numpy {lib['numpy']}, pandas {lib['pandas']}, "
                                  f"scikit-learn {lib['scikit-learn']}",
-        "Billing or usage": "Billing / usage screenshot (Billing console or AWS Academy budget) supporting Section IV-D",
+        "Billing or usage": "Usage and cost: the AWS Academy Sandbox showed no budget or billing figures, so there is no billing "
+                            "screenshot; Section IV-D estimates the cost from measured usage and list prices",
     }
     set_text(next(p for p in doc.paragraphs if p.text.startswith("Tick each item")),
              "Evidence for the cloud run of 16 December 2026:")
     for key, txt in app.items():
         p_ = next(p for p in doc.paragraphs if key in p.text)
         set_text(p_, txt, keep=1)
-        if key != "Billing or usage":  # its screenshot is still missing
+        if key != "Billing or usage":  # no billing screenshot exists, so it stays unticked
             p_.runs[0].text = p_.runs[0].text.replace("\u2610", "\u2611")
     like = next(p for p in doc.paragraphs if p.text.startswith("Fig. 2"))
     for n, (name, cap) in enumerate((
