@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+data/
+results_cloud_failed/
+deploy/outputs.json
+deploy/last_run.json
+.aws/
+*.pem
+.DS_Store
+demo/config.js
+# large, recreated by the pipeline
+scored_logins.csv.gz
+# original screenshots show a personal email; cropped copies are in docs/evidence/
+screenshots/
+.claude/
+node_modules/

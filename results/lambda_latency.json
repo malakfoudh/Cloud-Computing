@@ -1,0 +1,66 @@
+{
+  "api_url": "https://zbxsgwf4r5hcd2n4aeupi7aagm0ulyin.lambda-url.us-east-1.on.aws",
+  "region": "us-east-1",
+  "measured": "2026-12-16T18:15:13Z",
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 300,
+      "errors": 0,
+      "p50_ms": 827.8,
+      "p95_ms": 1386.5,
+      "p99_ms": 1929.5,
+      "mean_ms": 941.4,
+      "lambda_server_p50_ms": 142.6,
+      "throughput_rps": 1.1,
+      "decisions": {
+        "ALLOW": 299,
+        "BLOCK": 1
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 300,
+      "errors": 0,
+      "p50_ms": 854.7,
+      "p95_ms": 1795.8,
+      "p99_ms": 2422.8,
+      "mean_ms": 958.5,
+      "lambda_server_p50_ms": 143.4,
+      "throughput_rps": 5.2,
+      "decisions": {
+        "ALLOW": 300
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 300,
+      "errors": 0,
+      "p50_ms": 817.8,
+      "p95_ms": 2603.2,
+      "p99_ms": 5397.7,
+      "mean_ms": 1168.1,
+      "lambda_server_p50_ms": 144.4,
+      "throughput_rps": 8.4,
+      "decisions": {
+        "ALLOW": 298,
+        "BLOCK": 2
+      }
+    },
+    {
+      "concurrency": 20,
+      "requests": 300,
+      "errors": 0,
+      "p50_ms": 809.0,
+      "p95_ms": 1735.8,
+      "p99_ms": 2106.3,
+      "mean_ms": 910.6,
+      "lambda_server_p50_ms": 150.9,
+      "throughput_rps": 20.7,
+      "decisions": {
+        "ALLOW": 299,
+        "STEP_UP": 1
+      }
+    }
+  ]
+}

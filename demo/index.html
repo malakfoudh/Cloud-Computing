@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk-Adaptive Zero-Trust Login · Live Demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d1f23; --muted:#667085; --line:#e4e7ec;
+          --allow:#0a8f3c; --step:#b86e00; --block:#c4302b; --accent:#257de0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 28px; background:#101828; color:#fff; }
+  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; color:#c0c6d4; font-size:13px; }
+  main { display:grid; grid-template-columns: 360px 1fr; gap:20px; padding:20px 28px; max-width:1200px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-top:8px; }
+  input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:8px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; margin-top:12px; }
+  .scen { display:block; width:100%; text-align:left; margin-bottom:8px; }
+  .scen b { display:block; } .scen span { color:var(--muted); font-size:12px; }
+  .scen.active { border-color:var(--accent); box-shadow:0 0 0 2px #257de033; }
+  .decision { font-size:34px; font-weight:700; margin:0; }
+  .ALLOW { color:var(--allow); } .STEP_UP { color:var(--step); } .BLOCK { color:var(--block); }
+  .meter { height:12px; background:#eef0f3; border-radius:6px; overflow:hidden; margin:8px 0 4px; }
+  .meter div { height:100%; border-radius:6px; transition:width .4s; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:5px 4px; border-bottom:1px solid var(--line); } td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .bar { height:8px; border-radius:4px; display:inline-block; vertical-align:middle; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .muted { color:var(--muted); font-size:12px; } pre { font-size:11px; background:#f2f4f7; padding:8px; border-radius:6px; overflow:auto; max-height:220px; }
+  .log div { font-size:12px; padding:3px 0; border-bottom:1px dashed var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Risk-Adaptive Authentication for Zero-Trust Cloud Access</h1>
+  <p>Live demo · HTTPS API → Lambda risk engine → behaviour profiles · every login is scored, MFA only when risk is high</p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1 · API endpoint</h2>
+      <input id="api" placeholder="https://xxxx.us-east-1.amazonaws.com (api_url)">
+      <div class="muted" style="margin-top:6px">Paste <code>api_url</code> from deploy/outputs.json</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>2 · Scenario</h2>
+      <div id="scenarios"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>3 · Login context (editable)</h2>
+      <div id="form"></div>
+      <button class="primary" id="send">Sign in → evaluate risk</button>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>Access decision</h2>
+      <p class="decision" id="decision">—</p>
+      <div class="meter"><div id="meterbar" style="width:0"></div></div>
+      <div class="muted" id="riskline">Risk 0–100 (50 = step-up threshold)</div>
+      <div id="mfa" style="margin-top:10px"></div>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <div class="card"><h2>Behaviour signals (UBA)</h2><table id="feat"></table>
+        <div class="muted">log-likelihood ratio: &gt;0 unusual for this user, &lt;0 habitual</div></div>
+      <div class="card"><h2>Zero-trust context</h2><table id="ctx"></table>
+        <div class="muted" id="perf"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Decision log</h2><div class="log" id="log"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Raw API response</h2><pre id="raw">—</pre></div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script src="scenarios.js"></script>
+<script>
+const FIELDS = ["user_id","ip","asn","country","device_type","os","browser","lat","lon"];
+const $ = id => document.getElementById(id);
+$("api").value = window.RBA_API || localStorage.getItem("rba_api") || "";
+$("api").onchange = () => localStorage.setItem("rba_api", $("api").value.trim());
+let current = null;
+
+function renderForm(body) {
+  $("form").innerHTML = FIELDS.map(f =>
+    `<label>${f}</label><input data-f="${f}" value="${body[f] ?? ""}">`).join("");
+}
+(window.SCENARIOS || []).forEach((s, i) => {
+  const b = document.createElement("button");
+  b.className = "scen";
+  b.innerHTML = `<b>${s.name}</b><span>${s.story} Expected: ${s.expect}</span>`;
+  b.onclick = () => { current = s; document.querySelectorAll(".scen").forEach(x => x.classList.remove("active"));
+                      b.classList.add("active"); renderForm(s.body); };
+  $("scenarios").appendChild(b);
+  if (i === 0) b.click();
+});
+
+async function api(path, body) {
+  const base = $("api").value.trim().replace(/\/$/, "");
+  if (!base) throw new Error("Set the API endpoint first");
+  const r = await fetch(base + path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  return r.json();
+}
+
+$("send").onclick = async () => {
+  const body = {};
+  document.querySelectorAll("#form input").forEach(i => {
+    const v = i.value.trim(); body[i.dataset.f] = (i.dataset.f === "lat" || i.dataset.f === "lon") ? (v ? +v : null) : v;
+  });
+  try {
+    for (let k = 0; k < (current?.failed_before || 0); k++)
+      await api("/login-failed", {user_id: body.user_id, ip: body.ip});
+    const t = performance.now();
+    const r = await api("/login-risk", body);
+    show(r, performance.now() - t, body);
+  } catch (e) { $("raw").textContent = String(e); }
+};
+
+function show(r, rtt, body) {
+  $("raw").textContent = JSON.stringify(r, null, 2);
+  if (!r.decision) return;
+  const d = $("decision"); d.textContent = r.decision.replace("_", "-"); d.className = "decision " + r.decision;
+  const col = {ALLOW:"var(--allow)", STEP_UP:"var(--step)", BLOCK:"var(--block)"}[r.decision];
+  $("meterbar").style.width = r.risk + "%"; $("meterbar").style.background = col;
+  $("riskline").textContent = `Risk ${r.risk}/100 · score ${r.score} · step-up ≥ ${r.thresholds.step_up}, block ≥ ${r.thresholds.block} · ${r.history_logins} past logins`;
+  const maxAbs = Math.max(1, ...Object.values(r.signals.features).map(Math.abs));
+  $("feat").innerHTML = Object.entries(r.signals.features).map(([k, v]) =>
+    `<tr><td>${k}</td><td><span class="bar" style="width:${50*Math.abs(v)/maxAbs}px;background:${v>0?"var(--block)":"var(--allow)"}"></span></td><td class="num">${v.toFixed(2)}</td></tr>`).join("");
+  const c = r.signals.context;
+  $("ctx").innerHTML = [["Impossible travel", c.impossible_travel], ["Travel speed (km/h)", c.speed_kmh],
+     ["Accounts from this IP (1h)", c.ip_fanout], ["Recent failed passwords", c.failed_attempts]]
+     .map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+  $("perf").textContent = `Lambda compute ${r.server_ms} ms · round trip ${rtt.toFixed(0)} ms`;
+  $("mfa").innerHTML = r.decision === "STEP_UP"
+    ? `<button id="mfabtn">✔ User passed MFA (TOTP / push)</button>` : "";
+  if (r.decision === "STEP_UP") $("mfabtn").onclick = async () => {
+    const m = await api("/mfa-verified", {event_id: r.event_id});
+    $("mfa").innerHTML = `<span class="ALLOW">MFA verified · profile updated (${m.history_logins} logins)</span>`;
+  };
+  const line = document.createElement("div");
+  line.innerHTML = `<b class="${r.decision}">${r.decision}</b> · ${body.user_id} · ${body.country} · ${body.browser} · risk ${r.risk} · ${new Date().toLocaleTimeString()}`;
+  $("log").prepend(line);
+}
+</script>
+</body>
+</html>

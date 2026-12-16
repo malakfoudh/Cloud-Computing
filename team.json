@@ -1,0 +1,20 @@
+[
+ {
+  "name": "Malak Mahmoud",
+  "id": "245229",
+  "email": null,
+  "role": "Dataset generation and preprocessing, S3 data organisation, cloud runs, live demo"
+ },
+ {
+  "name": "Mohamed Hany",
+  "id": "246631",
+  "email": null,
+  "role": "AWS architecture, IAM/security, deployment scripts, Lambda API and its performance test"
+ },
+ {
+  "name": "Omar Abdelrahman",
+  "id": "247923",
+  "email": null,
+  "role": "Baseline rules, proposed risk model, experiments, evaluation metrics and figures"
+ }
+]

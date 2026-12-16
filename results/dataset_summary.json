@@ -1,0 +1,47 @@
+{
+  "raw_rows": 414731,
+  "after_dropna": 414731,
+  "duplicates_removed": 3,
+  "rows": 414728,
+  "users": 3000,
+  "features": [
+    "ip",
+    "asn",
+    "country",
+    "city",
+    "lat",
+    "lon",
+    "device_type",
+    "os",
+    "browser",
+    "hour_bin",
+    "success"
+  ],
+  "successful_logins": 391254,
+  "failed_logins": 23474,
+  "attack_attempts": 8934,
+  "ato_logins": 1054,
+  "compromised_accounts": 422,
+  "attack_types": {
+    "stuffing": 603,
+    "phishing": 256,
+    "targeted": 195
+  },
+  "date_range": [
+    "2026-06-01 00:01:26",
+    "2026-09-28 23:58:12"
+  ],
+  "split_rows": {
+    "warmup": 248063,
+    "test": 84281,
+    "val": 82384
+  },
+  "split_ato": {
+    "warmup": 604,
+    "test": 256,
+    "val": 194
+  },
+  "countries": 15,
+  "distinct_ips": 102795,
+  "preprocess_seconds": 7.78
+}

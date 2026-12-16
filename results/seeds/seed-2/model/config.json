@@ -1,0 +1,99 @@
+{
+  "features": {
+    "ip": 1.0,
+    "asn": 1.0,
+    "country": 1.0,
+    "browser": 1.0,
+    "os": 1.0,
+    "device_type": 0.5,
+    "hour_bin": 0.5
+  },
+  "alpha": 1.0,
+  "term_clip": [
+    -3.0,
+    6.0
+  ],
+  "max_values_per_feature": 64,
+  "context": {
+    "impossible_travel_kmh": 900.0,
+    "impossible_travel_weight": 4.0,
+    "ip_fanout_window_s": 3600,
+    "ip_fanout_weight": 2.0,
+    "failed_window_s": 3600,
+    "failed_weight": 1.5
+  },
+  "model": {
+    "inputs": [
+      "ip",
+      "asn",
+      "country",
+      "browser",
+      "os",
+      "device_type",
+      "hour_bin",
+      "impossible_travel",
+      "log_speed",
+      "ip_fanout",
+      "failed_attempts",
+      "log_history",
+      "log_hours_since_last"
+    ],
+    "weights": [
+      1.97816,
+      0.591904,
+      0.0,
+      0.59742,
+      0.559861,
+      0.022605,
+      0.122362,
+      0.0,
+      0.3429,
+      0.177889,
+      0.0,
+      0.0,
+      0.290564
+    ],
+    "bias": -5.01731,
+    "mean": [
+      -1.224936,
+      -2.607718,
+      -2.149008,
+      -1.173819,
+      -0.944937,
+      -0.203867,
+      -0.142337,
+      0.005879,
+      0.113717,
+      0.001149,
+      0.042193,
+      3.61775,
+      2.405774
+    ],
+    "std": [
+      2.967951,
+      0.975739,
+      0.941535,
+      1.350243,
+      0.745172,
+      0.21276,
+      0.42068,
+      0.076447,
+      0.86846,
+      0.055848,
+      0.205173,
+      1.135908,
+      1.568092
+    ],
+    "monotone": true,
+    "l2": 1.0,
+    "trained_on": {
+      "rows": 227941,
+      "ato": 496
+    },
+    "converged": true
+  },
+  "thresholds": {
+    "step_up": 3.628,
+    "block": 6.9466
+  }
+}

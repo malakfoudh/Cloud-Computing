@@ -1,0 +1,145 @@
+{
+  "seeds": [
+    42,
+    1,
+    2,
+    3,
+    4
+  ],
+  "runs": [
+    {
+      "seed": 42,
+      "test_ato": 256,
+      "baseline_detection": 0.918,
+      "baseline_fcr": 0.0041,
+      "baseline_f1": 0.5781,
+      "proposed_detection": 0.9336,
+      "proposed_fcr": 0.0049,
+      "proposed_f1": 0.5444,
+      "proposed_account_detection": 0.9431,
+      "baseline_account_detection": 0.9024,
+      "lowfriction_detection": 0.7617,
+      "lowfriction_fcr": 0.0006,
+      "lowfriction_f1": 0.78,
+      "auc": 0.9966
+    },
+    {
+      "seed": 1,
+      "test_ato": 262,
+      "baseline_detection": 0.8015,
+      "baseline_fcr": 0.0046,
+      "baseline_f1": 0.516,
+      "proposed_detection": 0.874,
+      "proposed_fcr": 0.0046,
+      "proposed_f1": 0.5498,
+      "proposed_account_detection": 0.9074,
+      "baseline_account_detection": 0.8333,
+      "lowfriction_detection": 0.6412,
+      "lowfriction_fcr": 0.0005,
+      "lowfriction_f1": 0.7149,
+      "auc": 0.9926
+    },
+    {
+      "seed": 2,
+      "test_ato": 227,
+      "baseline_detection": 0.9559,
+      "baseline_fcr": 0.0042,
+      "baseline_f1": 0.5696,
+      "proposed_detection": 0.9427,
+      "proposed_fcr": 0.0049,
+      "proposed_f1": 0.5271,
+      "proposed_account_detection": 0.9579,
+      "baseline_account_detection": 0.9474,
+      "lowfriction_detection": 0.6784,
+      "lowfriction_fcr": 0.0004,
+      "lowfriction_f1": 0.7458,
+      "auc": 0.9988
+    },
+    {
+      "seed": 3,
+      "test_ato": 294,
+      "baseline_detection": 0.9184,
+      "baseline_fcr": 0.0039,
+      "baseline_f1": 0.6279,
+      "proposed_detection": 0.9558,
+      "proposed_fcr": 0.0048,
+      "proposed_f1": 0.6017,
+      "proposed_account_detection": 0.9583,
+      "baseline_account_detection": 0.9,
+      "lowfriction_detection": 0.7143,
+      "lowfriction_fcr": 0.0004,
+      "lowfriction_f1": 0.785,
+      "auc": 0.9983
+    },
+    {
+      "seed": 4,
+      "test_ato": 199,
+      "baseline_detection": 0.8241,
+      "baseline_fcr": 0.0046,
+      "baseline_f1": 0.4626,
+      "proposed_detection": 0.9095,
+      "proposed_fcr": 0.0055,
+      "proposed_f1": 0.4548,
+      "proposed_account_detection": 0.9529,
+      "baseline_account_detection": 0.8588,
+      "lowfriction_detection": 0.6131,
+      "lowfriction_fcr": 0.0003,
+      "lowfriction_f1": 0.7114,
+      "auc": 0.9961
+    }
+  ],
+  "aggregate": {
+    "test_ato": {
+      "mean": 247.6,
+      "std": 36.1151
+    },
+    "baseline_detection": {
+      "mean": 0.8836,
+      "std": 0.0669
+    },
+    "baseline_fcr": {
+      "mean": 0.0043,
+      "std": 0.0003
+    },
+    "baseline_f1": {
+      "mean": 0.5508,
+      "std": 0.0633
+    },
+    "proposed_detection": {
+      "mean": 0.9231,
+      "std": 0.0322
+    },
+    "proposed_fcr": {
+      "mean": 0.0049,
+      "std": 0.0003
+    },
+    "proposed_f1": {
+      "mean": 0.5356,
+      "std": 0.053
+    },
+    "proposed_account_detection": {
+      "mean": 0.9439,
+      "std": 0.0213
+    },
+    "baseline_account_detection": {
+      "mean": 0.8884,
+      "std": 0.0439
+    },
+    "lowfriction_detection": {
+      "mean": 0.6817,
+      "std": 0.0588
+    },
+    "lowfriction_fcr": {
+      "mean": 0.0004,
+      "std": 0.0001
+    },
+    "lowfriction_f1": {
+      "mean": 0.7474,
+      "std": 0.0348
+    },
+    "auc": {
+      "mean": 0.9965,
+      "std": 0.0024
+    }
+  }
+}

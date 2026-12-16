@@ -1,0 +1,2 @@
+-r requirements-job.txt
+python-docx==1.2.0

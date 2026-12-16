@@ -1,0 +1,103 @@
+{
+  "run_id": "run-20261216-193754",
+  "total_seconds": 366.58,
+  "steps": [
+    {
+      "step": "generate",
+      "seconds": 18.56,
+      "cmd": "rba.generate_data --users 3000 --days 120 --seed 42 --out s3://rba-zt-323876594999-us-east-1/raw/logins.csv.gz"
+    },
+    {
+      "step": "preprocess",
+      "seconds": 16.72,
+      "cmd": "rba.preprocess --raw s3://rba-zt-323876594999-us-east-1/raw/logins.csv.gz --out s3://rba-zt-323876594999-us-east-1/processed"
+    },
+    {
+      "step": "experiments",
+      "seconds": 78.43,
+      "cmd": "rba.experiments --processed s3://rba-zt-323876594999-us-east-1/processed --out results --scaling"
+    },
+    {
+      "step": "seed 1: generate",
+      "seconds": 13.55,
+      "cmd": "rba.generate_data --users 3000 --days 120 --seed 1 --out s3://rba-zt-323876594999-us-east-1/seeds/seed-1/raw.csv.gz"
+    },
+    {
+      "step": "seed 1: preprocess",
+      "seconds": 12.04,
+      "cmd": "rba.preprocess --raw s3://rba-zt-323876594999-us-east-1/seeds/seed-1/raw.csv.gz --out s3://rba-zt-323876594999-us-east-1/seeds/seed-1/processed"
+    },
+    {
+      "step": "seed 1: experiments",
+      "seconds": 37.34,
+      "cmd": "rba.experiments --processed s3://rba-zt-323876594999-us-east-1/seeds/seed-1/processed --out results/seeds/seed-1"
+    },
+    {
+      "step": "seed 2: generate",
+      "seconds": 13.86,
+      "cmd": "rba.generate_data --users 3000 --days 120 --seed 2 --out s3://rba-zt-323876594999-us-east-1/seeds/seed-2/raw.csv.gz"
+    },
+    {
+      "step": "seed 2: preprocess",
+      "seconds": 12.38,
+      "cmd": "rba.preprocess --raw s3://rba-zt-323876594999-us-east-1/seeds/seed-2/raw.csv.gz --out s3://rba-zt-323876594999-us-east-1/seeds/seed-2/processed"
+    },
+    {
+      "step": "seed 2: experiments",
+      "seconds": 36.99,
+      "cmd": "rba.experiments --processed s3://rba-zt-323876594999-us-east-1/seeds/seed-2/processed --out results/seeds/seed-2"
+    },
+    {
+      "step": "seed 3: generate",
+      "seconds": 13.85,
+      "cmd": "rba.generate_data --users 3000 --days 120 --seed 3 --out s3://rba-zt-323876594999-us-east-1/seeds/seed-3/raw.csv.gz"
+    },
+    {
+      "step": "seed 3: preprocess",
+      "seconds": 12.19,
+      "cmd": "rba.preprocess --raw s3://rba-zt-323876594999-us-east-1/seeds/seed-3/raw.csv.gz --out s3://rba-zt-323876594999-us-east-1/seeds/seed-3/processed"
+    },
+    {
+      "step": "seed 3: experiments",
+      "seconds": 35.91,
+      "cmd": "rba.experiments --processed s3://rba-zt-323876594999-us-east-1/seeds/seed-3/processed --out results/seeds/seed-3"
+    },
+    {
+      "step": "seed 4: generate",
+      "seconds": 13.9,
+      "cmd": "rba.generate_data --users 3000 --days 120 --seed 4 --out s3://rba-zt-323876594999-us-east-1/seeds/seed-4/raw.csv.gz"
+    },
+    {
+      "step": "seed 4: preprocess",
+      "seconds": 12.5,
+      "cmd": "rba.preprocess --raw s3://rba-zt-323876594999-us-east-1/seeds/seed-4/raw.csv.gz --out s3://rba-zt-323876594999-us-east-1/seeds/seed-4/processed"
+    },
+    {
+      "step": "seed 4: experiments",
+      "seconds": 37.12,
+      "cmd": "rba.experiments --processed s3://rba-zt-323876594999-us-east-1/seeds/seed-4/processed --out results/seeds/seed-4"
+    },
+    {
+      "step": "figures",
+      "seconds": 1.25,
+      "cmd": "rba.plots --results results"
+    }
+  ],
+  "args": {
+    "bucket": "rba-zt-323876594999-us-east-1",
+    "local": false,
+    "run_id": "run-20261216-193754",
+    "users": 3000,
+    "days": 120,
+    "seed": 42,
+    "scaling": true,
+    "skip_generate": false,
+    "extra_seeds": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "started": "2026-12-16T17:39:58Z"
+}

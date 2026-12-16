@@ -1,0 +1,162 @@
+// Builds presentation/CS489_Phase2_Slides.pptx from results/*.json (needs: npm install pptxgenjs jszip)
+const fs = require("fs"), path = require("path");
+const pptxgen = require("pptxgenjs");
+const ROOT = path.join(__dirname, "..");
+const j = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
+const m = j("results/metrics.json"), ds = j("results/dataset_summary.json"), seeds = j("results/seed_summary.json").aggregate;
+const team = j("team.json");
+const who = (i) => team[i - 1].name;
+// "STUDENT 3 and 4" in the notes becomes the first names
+const named = (t) => t.replace(/STUDENT (\d)(?: and (\d))?/g, (_, a, b) => [a, b].filter(Boolean).map((i) => who(i).toUpperCase()).join(" and "));
+const lat = j("results/lambda_latency.json").levels, log = j("results/pipeline_log.json");
+const B = m.main["Baseline (static rules)"], P = m.main["Proposed (learned risk model)"], L = m.main["Proposed, low-friction (max-F1)"];
+const at = m.by_attack, blk = m.ablation["Proposed (learned risk model)"];
+const cloud = m.environment.cloud;
+if (cloud.platform !== "AWS EC2") throw new Error("results/ is not from the AWS run");
+const pc = (x, d = 1) => (100 * x).toFixed(d) + "%";
+const r1 = (x, d = 1) => +(100 * x).toFixed(d);
+const n = (x) => x.toLocaleString("en-US");
+
+const THEME = { name: "RBA", headFontFace: "Arial", bodyFontFace: "Arial", colors: {
+  dk1: "17262B", lt1: "FFFFFF", dk2: "0B3C49", lt2: "EEF4F4", accent1: "0F7C80", accent2: "E08A1E",
+  accent3: "2E8B57", accent4: "C0392B", accent5: "5C7379", accent6: "B9D3D4", hlink: "0F7C80", folHlink: "5C7379" } };
+const pres = new pptxgen();
+pres.layout = "LAYOUT_WIDE";
+pres.title = "Risk-Adaptive Authentication for Zero-Trust Cloud Access";
+pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
+const C = pres.SchemeColor, S = pres.ShapeType;
+const num = (color) => ({ x: 12.2, y: 6.95, w: 0.6, h: 0.3, fontSize: 10, color, align: "right" });
+const title = { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 0.45, w: 12.1, h: 0.9, fontSize: 32, bold: true, color: C.text2, align: "left", valign: "middle", margin: 0 }, text: "" } };
+pres.defineSlideMaster({ title: "CONTENT", background: { color: C.background1 }, objects: [title], slideNumber: num(C.accent5) });
+pres.defineSlideMaster({ title: "DARK", background: { color: C.text2 }, objects: [
+  { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 1.7, w: 11.7, h: 1.9, fontSize: 42, bold: true, color: C.background1, align: "left", valign: "bottom", margin: 0 }, text: "" } },
+  { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 3.85, w: 11.7, h: 0.9, fontSize: 20, color: C.accent6, align: "left", valign: "top", margin: 0 }, text: "" } }] });
+
+let section;
+const sec = (t) => { section = t; pres.addSection({ title: t }); };
+const add = (t, notes, master = "CONTENT") => {
+  const s = pres.addSlide({ masterName: master, sectionTitle: section });
+  s.addText(t, { placeholder: "title" }); s.addNotes(named(notes)); return s;
+};
+const txt = (s, t, o) => s.addText(t, { isTextBox: true, margin: 0, color: C.text1, fontSize: 16, valign: "top", ...o });
+const card = (s, x, y, w, h, color = C.background2) => s.addShape(S.roundRect, { x, y, w, h, rectRadius: 0.1, fill: { color }, line: { color, width: 0 }, objectName: "Card" });
+const dot = (s, x, y, label, color, d = 0.6) => s.addText(label, { shape: S.ellipse, x, y, w: d, h: d, fill: { color }, color: C.background1, bold: true, fontSize: 18, align: "center", valign: "middle", margin: 0 });
+
+// 1
+sec("Introduction");
+let s = add("Risk-Adaptive Authentication\nfor Zero-Trust Cloud Access", `STUDENT 1. Hello, we are ${team.map((t) => t.name).join(", ")}. Our project is a smart guard for login pages. It checks harder only when a login looks risky. It runs on Amazon Web Services.`, "DARK");
+s.addText("Using user behaviour analytics on AWS", { placeholder: "body" });
+txt(s, team.map((t) => t.name).join("   ·   "), { x: 0.8, y: 5.6, w: 11.7, h: 0.4, color: C.background1, fontSize: 18 });
+txt(s, "CS489 Phase 2   ·   MSA University   ·   December 2026", { x: 0.8, y: 6.1, w: 11.7, h: 0.4, color: C.accent6, fontSize: 14 });
+
+// 2
+s = add("A correct password does not prove it is you", "STUDENT 1. Passwords get stolen every day. If a website only checks the password, a thief gets in. If it asks everyone for a phone code every time, real users get annoyed. Zero trust means: never trust a login automatically, check every one. We want strong security without annoying people.");
+[["1", "Password only", "A thief with a stolen password walks straight in.", C.accent4],
+ ["2", "Phone code every time", "Safe, but real users are interrupted at every login.", C.accent2],
+ ["3", "Our idea", "Check every login quietly. Ask for more proof only when it looks risky.", C.accent3]].forEach(([k, h, t, c], i) => {
+  const x = 0.6 + i * 4.1; card(s, x, 1.9, 3.8, 3.5); dot(s, x + 0.35, 2.25, k, c);
+  txt(s, h, { x: x + 0.35, y: 3.1, w: 3.1, h: 0.45, fontSize: 20, bold: true, color: C.text2 });
+  txt(s, t, { x: x + 0.35, y: 3.7, w: 3.1, h: 1.4, fontSize: 16 });
+});
+txt(s, "Project goal: catch stolen accounts while challenging very few real users.", { x: 0.6, y: 5.9, w: 12, h: 0.5, fontSize: 18, italic: true, color: C.accent1 });
+
+// 3
+sec("Approach");
+s = add("Every login gets a risk score and one of three answers", "STUDENT 3. After the password is correct, our system compares the login with how this user normally behaves. It gives a risk score. Low risk: allow. Medium risk: ask for extra proof, for example a phone code. That is called step up. Very high risk: block.");
+card(s, 0.6, 2.5, 3.3, 2.6); txt(s, "Login", { x: 0.95, y: 2.75, w: 2.7, h: 0.4, fontSize: 20, bold: true, color: C.text2 });
+txt(s, ["Network (IP)", "Country", "Device and browser", "Time of day"].map((t, i, a) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: i < a.length - 1, paraSpaceAfter: 4 } })), { x: 0.95, y: 3.25, w: 2.8, h: 1.6 });
+s.addShape(S.rightArrow, { x: 4.1, y: 3.6, w: 0.6, h: 0.4, fill: { color: C.accent6 }, line: { color: C.accent6, width: 0 } });
+card(s, 4.9, 2.5, 3.3, 2.6, C.text2); txt(s, "Risk score", { x: 5.25, y: 2.75, w: 2.7, h: 0.4, fontSize: 20, bold: true, color: C.background1 });
+txt(s, "How unusual is this login for this user?", { x: 5.25, y: 3.25, w: 2.7, h: 1.2, color: C.background1 });
+s.addShape(S.rightArrow, { x: 8.4, y: 3.6, w: 0.6, h: 0.4, fill: { color: C.accent6 }, line: { color: C.accent6, width: 0 } });
+[["ALLOW", "Looks normal", C.accent3], ["STEP UP", "Ask for extra proof", C.accent2], ["BLOCK", "Looks like a thief", C.accent4]].forEach(([h, t, c], i) => {
+  const y = 1.95 + i * 1.3;
+  s.addText([{ text: h, options: { bold: true, fontSize: 20, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { shape: S.roundRect, rectRadius: 0.1, x: 9.2, y, w: 3.5, h: 1.1, fill: { color: c }, color: C.background1, align: "center", valign: "middle", margin: 4 });
+});
+
+// 4
+s = add("Simple rules against a guard that weighs all clues", "STUDENT 3. The baseline is a simple rule: is the country new, or is the device new? Our approach looks at all clues together. Behaviour clues ask how unusual something is for this user. Context clues look at things like impossible travel. A machine learning model, logistic regression, learned how important each clue is. We force the weights to be positive, so a suspicious clue can never lower the risk.");
+card(s, 0.6, 1.8, 4.6, 4.6); txt(s, "Baseline: simple guard", { x: 0.95, y: 2.1, w: 4, h: 0.4, fontSize: 20, bold: true, color: C.accent2 });
+txt(s, ["New country?", "New device?", "First login?"].map((t, i) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: i < 2, paraSpaceAfter: 8 } })), { x: 0.95, y: 2.75, w: 3.9, h: 1.5, fontSize: 18 });
+txt(s, "Any yes: ask for extra proof. It can never block.", { x: 0.95, y: 4.9, w: 3.9, h: 1.0 });
+card(s, 5.6, 1.8, 7.1, 4.6); txt(s, "Proposed: smart guard", { x: 5.95, y: 2.1, w: 6.4, h: 0.4, fontSize: 20, bold: true, color: C.accent1 });
+const col = (h, items, x) => { txt(s, h, { x, y: 2.75, w: 3.0, h: 0.35, bold: true }); txt(s, items.map((t, i) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: i < items.length - 1, paraSpaceAfter: 5 } })), { x, y: 3.2, w: 3.0, h: 1.6 }); };
+col("Unusual for this user?", ["Network and ISP", "Country", "Browser and device", "Time of day"], 5.95);
+col("Suspicious situation?", ["Impossible travel", "Many accounts on one IP", "Wrong passwords before", "Little or old history"], 9.3);
+txt(s, "Logistic regression learns how much each clue counts and gives one score. A suspicious clue can never lower the risk.", { x: 5.95, y: 5.1, w: 6.4, h: 0.9 });
+
+// 5
+sec("Cloud system");
+s = add("The whole system runs on AWS", "STUDENT 2. Top half: S3 stores the data. An EC2 computer makes the dataset, trains the model, runs the experiments, saves the results and turns itself off. Bottom half: the live system. The demo page sends a login to our Lambda function over HTTPS. Lambda reads the user's habits from S3, calculates the risk and answers. Every decision is logged in CloudWatch. Our lab account cannot create DynamoDB tables, so we keep the live data in S3. Our code supports both.");
+s.addImage({ path: path.join(ROOT, "docs/architecture.png"), x: 0.5, y: 1.5, w: 7.45, h: 5.3, altText: "Architecture diagram: S3 and EC2 for batch work; Function URL, Lambda, S3 state and CloudWatch for live decisions" });
+[["S3", "Stores data, model, results and user habits"], ["EC2", `${cloud.instance_type}: builds the data, trains and tests`], ["Lambda", "Answers each login in real time"], ["CloudWatch", "Keeps a log of every decision"], ["IAM", "Lab roles, so no keys in the code"]].forEach(([h, t], i) => {
+  const y = 1.7 + i * 1.0;
+  txt(s, [{ text: h, options: { bold: true, fontSize: 18, color: C.accent1, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { x: 8.4, y, w: 4.3, h: 0.8 });
+});
+
+// 6
+s = add(`We tested on ${n(ds.rows)} generated logins`, "STUDENT 1. Real login data with labelled attacks is very hard to get because it is private. So we generated realistic data. Normal users travel, buy new phones, use VPNs and mistype passwords. We added three kinds of attacks. We trained on the oldest 60 percent of the data, chose the settings on the next 20 percent, and tested on the newest 20 percent.");
+[[n(ds.users), "users in " + ds.countries + " countries"], ["120", "days of logins"], [n(ds.ato_logins), "logins by thieves"]].forEach(([a, b], i) => {
+  const x = 0.6 + i * 4.1; card(s, x, 1.75, 3.8, 1.75, C.text2);
+  txt(s, a, { x: x + 0.3, y: 1.9, w: 3.2, h: 0.9, fontSize: 48, bold: true, color: C.background1, valign: "middle" });
+  txt(s, b, { x: x + 0.3, y: 2.85, w: 3.2, h: 0.4, color: C.accent6 });
+});
+txt(s, "Three kinds of attack", { x: 0.6, y: 3.95, w: 8, h: 0.4, fontSize: 20, bold: true, color: C.text2 });
+[["Stuffing", "Robots try leaked passwords on many accounts"], ["Phishing", "A tricked user gives the password to a thief abroad"], ["Targeted", "A thief copies the victim's country and device"]].forEach(([h, t], i) => {
+  const x = 0.6 + i * 4.1; card(s, x, 4.5, 3.8, 1.4);
+  txt(s, [{ text: h, options: { bold: true, fontSize: 18, color: C.accent4, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { x: x + 0.3, y: 4.65, w: 3.2, h: 1.1 });
+});
+txt(s, "The data is synthetic. It was created on EC2 and stored in S3. Split by time: 60% training, 20% tuning, 20% test.", { x: 0.6, y: 6.25, w: 11.4, h: 0.4, fontSize: 14, color: C.accent5 });
+
+// 7
+sec("Results");
+const axis = { catAxisLabelFontFace: "+mn-lt", valAxisLabelFontFace: "+mn-lt", dataLabelFontFace: "+mn-lt", legendFontFace: "+mn-lt", titleFontFace: "+mn-lt", catAxisLabelFontSize: 14, dataLabelFontSize: 14, legendFontSize: 14, titleFontSize: 16, titleColor: C.text2,
+  catAxisLabelColor: C.text1, dataLabelColor: C.text1, legendColor: C.text1, valAxisHidden: true, valAxisMinVal: 0, valGridLine: { style: "none" }, catGridLine: { style: "none" }, showLegend: true, legendPos: "b", showTitle: true, showValue: true, dataLabelPosition: "outEnd", barDir: "col", chartColors: [C.accent2, C.accent1] };
+s = add("More thieves caught, slightly more interruptions", `STUDENT 3. Left chart: out of 100 thief logins, the simple guard caught about ${Math.round(100 * B.detection_rate)} and ours about ${Math.round(100 * P.detection_rate)}. For stolen accounts we improved from ${pc(B.account_detection)} to ${pc(P.account_detection)}. Right chart: we interrupted slightly more real users, ${pc(P.false_challenge_rate, 2)} instead of ${pc(B.false_challenge_rate, 2)}. That is about 5 in every 1,000 logins. The baseline F1 is also a little higher, ${B.f1.toFixed(2)} against ${P.f1.toFixed(2)}. This is an honest trade-off.`);
+s.addChart(pres.charts.BAR, [{ name: "Simple guard", labels: ["Thief logins caught", "Stolen accounts noticed"], values: [r1(B.detection_rate), r1(B.account_detection)] }, { name: "Our guard", labels: ["Thief logins caught", "Stolen accounts noticed"], values: [r1(P.detection_rate), r1(P.account_detection)] }], { ...axis, x: 0.5, y: 1.6, w: 7.3, h: 4.2, title: "Higher is better (%)", valAxisMaxVal: 110, dataLabelFormatCode: "0.0", altText: "Detection rates, baseline against proposed" });
+s.addChart(pres.charts.BAR, [{ name: "Simple guard", labels: ["Real users interrupted"], values: [r1(B.false_challenge_rate, 2)] }, { name: "Our guard", labels: ["Real users interrupted"], values: [r1(P.false_challenge_rate, 2)] }], { ...axis, x: 8.1, y: 1.6, w: 4.7, h: 4.2, title: "Lower is better (%)", valAxisMaxVal: 0.6, dataLabelFormatCode: "0.00", altText: "False challenge rates, baseline against proposed" });
+txt(s, `Our guard also blocks ${pc(blk.block_rate_ato, 0)} of thief logins outright. The simple guard cannot block at all.`, { x: 0.6, y: 6.1, w: 12, h: 0.5, fontSize: 18, italic: true, color: C.accent1 });
+
+// 8
+s = add("Better on average, but copycats stay hard to catch", `STUDENT 3. To check it was not luck, we repeated everything on five different datasets. On average we caught ${pc(seeds.proposed_detection.mean)} against ${pc(seeds.baseline_detection.mean)}. The plus-minus shows how much results change between datasets. For targeted attacks, where the thief copies the victim's country and device, both guards catch only half. There were only ${at.targeted.n} of these in the test, so this number is uncertain.`);
+s.addChart(pres.charts.BAR, ["baseline", "proposed"].map((k, i) => ({ name: ["Simple guard", "Our guard"][i], labels: [`Phishing (${at.phishing.n})`, `Stuffing (${at.stuffing.n})`, `Targeted (${at.targeted.n})`], values: ["phishing", "stuffing", "targeted"].map((a) => r1(at[a][k])) })), { ...axis, x: 0.5, y: 1.6, w: 6.4, h: 4.9, title: "Caught by attack type (%)", valAxisMaxVal: 115, dataLabelFormatCode: "0", altText: "Detection rate by attack type" });
+const pm = (a, d = 1) => `${(100 * a.mean).toFixed(d)} ± ${(100 * a.std).toFixed(d)}`;
+const h = (t) => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.text2 } } });
+txt(s, "Average over 5 datasets (%)", { x: 7.3, y: 1.75, w: 5.4, h: 0.4, bold: true, color: C.text2 });
+s.addTable([[h(""), h("Simple"), h("Ours")],
+  ["Thief logins caught", pm(seeds.baseline_detection), pm(seeds.proposed_detection)],
+  ["Stolen accounts noticed", pm(seeds.baseline_account_detection), pm(seeds.proposed_account_detection)],
+  ["Real users interrupted", pm(seeds.baseline_fcr, 2), pm(seeds.proposed_fcr, 2)]], { x: 7.3, y: 2.3, w: 5.4, colW: [2.4, 1.5, 1.5], rowH: 0.65, fontSize: 14, color: C.text1, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent6 } });
+txt(s, "Targeted thieves copy the victim's country and device, so they leave few clues. Both guards catch only half.", { x: 7.3, y: 5.3, w: 5.4, h: 1.0 });
+
+// 9
+s = add("On AWS it is fast, cheap and had no errors", `STUDENT 2. The full experiment took ${(log.total_seconds / 60).toFixed(1)} minutes on EC2 and cost less than one cent at list price. We sent ${n(lat.reduce((a, r) => a + r.requests, 0))} logins to the live system with zero errors. From Egypt to the United States and back took about 0.8 seconds. Only about 0.15 seconds of that is inside AWS; most of the rest is the internet connection.`);
+const reqs = lat.reduce((a, r) => a + r.requests, 0), errs = lat.reduce((a, r) => a + r.errors, 0);
+[[(log.total_seconds / 60).toFixed(1) + " min", "full experiment on EC2"], ["$" + (0.0416 * log.total_seconds / 3600).toFixed(3), "EC2 cost of one run (list price)"], [`${errs} of ${n(reqs)}`, "live requests failed"]].forEach(([a, b], i) => {
+  const y = 1.75 + i * 1.65; card(s, 0.6, y, 4.6, 1.4);
+  txt(s, a, { x: 0.9, y: y + 0.12, w: 4.1, h: 0.7, fontSize: 34, bold: true, color: C.accent1, valign: "middle" }); txt(s, b, { x: 0.9, y: y + 0.88, w: 4.1, h: 0.35, fontSize: 14 });
+});
+s.addChart(pres.charts.BAR, [{ name: "Inside AWS", labels: lat.map((r) => String(r.concurrency)), values: lat.map((r) => r.lambda_server_p50_ms) }, { name: "Total, measured from our laptop", labels: lat.map((r) => String(r.concurrency)), values: lat.map((r) => r.p50_ms) }], { ...axis, chartColors: [C.accent6, C.accent1], x: 5.6, y: 1.6, w: 7.2, h: 5.0, title: "Typical answer time (ms) by number of users at once", dataLabelFormatCode: "0", altText: "Median latency by number of concurrent clients" });
+
+// 10
+sec("Demo and conclusion");
+s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. For the travelling user, click User passed MFA to show that the system learns. If the internet fails, show the saved screenshots.");
+[["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "ALLOW or STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "Strange device and network, 3 wrong passwords before", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
+  const y = 1.75 + i * 1.2; card(s, 0.6, y, 12.1, 1.0); dot(s, 0.85, y + 0.2, String(i + 1), C.text2);
+  txt(s, a, { x: 1.75, y, w: 3.6, h: 1.0, fontSize: 18, bold: true, color: C.text2, valign: "middle" }); txt(s, b, { x: 5.4, y, w: 4.2, h: 1.0, valign: "middle" });
+  s.addText(c, { shape: S.roundRect, rectRadius: 0.1, x: 9.8, y: y + 0.2, w: 2.65, h: 0.6, fill: { color: k }, color: C.background1, bold: true, fontSize: 14, align: "center", valign: "middle", margin: 0 });
+});
+
+// 11
+s = add("What we learned, and what is still missing", "ALL STUDENTS. We built a working system on AWS. It catches more stolen accounts than simple rules and it can block. The improvement is modest and it interrupts slightly more users. Our data is synthetic, so the next step is to test on the public RBA dataset. Thank you. Any questions?");
+[["What we achieved", C.accent1, ["A working login guard, live on AWS", `${pc(P.account_detection)} of stolen accounts noticed (simple guard: ${pc(B.account_detection)})`, `${pc(blk.block_rate_ato, 0)} of thief logins blocked outright`, "Runs are repeatable with one command"]],
+ ["Limits and next steps", C.accent2, ["Data is synthetic: test on the public RBA dataset next", "Slightly more real users are interrupted", "Targeted thieves are caught only half the time", "The demo API is public: add access control"]]].forEach(([a, c, items], i) => {
+  const x = 0.6 + i * 6.2; card(s, x, 1.75, 5.9, 4.6);
+  txt(s, a, { x: x + 0.4, y: 2.05, w: 5.1, h: 0.45, fontSize: 22, bold: true, color: c });
+  txt(s, items.map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < items.length - 1, paraSpaceAfter: 12 } })), { x: x + 0.4, y: 2.8, w: 5.1, h: 3.3, fontSize: 18 });
+});
+const out = path.join(__dirname, "CS489_Phase2_Slides.pptx");
+pres.writeFile({ fileName: out }).then(async () => {
+  if (process.env.APPLY_THEME) await require(process.env.APPLY_THEME).applyTheme(out, THEME);
+  console.log("wrote", out);
+});
