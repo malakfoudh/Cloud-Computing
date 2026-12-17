@@ -4,6 +4,7 @@
   python infra/stack.py train                        run the experiments on EC2, download the results
   python infra/stack.py live                         start 2 web servers behind the load balancer
   python infra/stack.py status                       what is running now, and the demo address
+  python infra/stack.py reset-demo                   put the demo users' profiles back to the trained ones
   python infra/stack.py pause                        stop the web servers (network still costs a little)
   python infra/stack.py down                         delete everything, so nothing costs money
 """
@@ -11,6 +12,7 @@ import argparse
 import io
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -32,7 +34,8 @@ def web_zip():
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for src, name in (("webapp/server.py", "server.py"), ("lambda_fn/handler.py", "handler.py"),
                           ("rba/scoring.py", "scoring.py"), ("demo/index.html", "index.html"),
-                          ("demo/scenarios.js", "scenarios.js")):
+                          ("demo/scenarios.js", "scenarios.js"), ("demo/site.html", "site.html"),
+                          ("demo/site.js", "site.js"), ("webapp/accounts.py", "accounts.py")):
             z.write(os.path.join(ROOT, src), name)
     return buf.getvalue()
 
@@ -58,6 +61,8 @@ def deploy(sess, **changes):
     if stack:
         params += [{"ParameterKey": p["ParameterKey"], "UsePreviousValue": True}
                    for p in stack["Parameters"] if p["ParameterKey"] not in changes]
+    if "OriginSecret" not in {p["ParameterKey"] for p in params}:  # first deploy with it: make one, never print it
+        params.append({"ParameterKey": "OriginSecret", "ParameterValue": secrets.token_urlsafe(32)})
     with open(os.path.join(ROOT, "infra", "template.yaml")) as f:
         args = dict(StackName=STACK, TemplateBody=f.read(), Parameters=params,
                     Capabilities=["CAPABILITY_NAMED_IAM"])
@@ -90,6 +95,8 @@ def save_outputs(sess):
            "instance_profile": o["BatchInstanceProfile"], "subnet": o["BatchSubnet"],
            "security_group": o["BatchSecurityGroup"], "key_name": o["KeyName"], "log_group": o["BatchLogGroup"],
            "web_group": o["WebGroupName"], "target_group": o["TargetGroupArn"], "dashboard": o["DashboardUrl"]}
+    if "SiteUrl" in o:
+        out["site_url"] = o["SiteUrl"]
     with open(OUT, "w") as f:
         json.dump(out, f, indent=2)
     return out
@@ -169,6 +176,21 @@ def live(sess, a):
     with urllib.request.urlopen(out["api_url"] + "/health", timeout=20) as r:
         json.loads(r.read())
     print(f"\nDEMO IS READY: {out['api_url']}\nDashboard: {out['dashboard']}")
+    if out.get("site_url"):
+        print(f"Login demo site (HTTPS): {out['site_url']}")
+
+
+def reset_demo(sess, a):
+    """Approving MFA teaches a profile (e.g. u02485 learns country AE, so the travelling user stops stepping up).
+    Uploading profiles.json again triggers the Lambda rba-profile-loader, which overwrites those profiles."""
+    out = save_outputs(sess)
+    path = os.path.join(ROOT, "results", "model", "profiles.json")
+    with open(path) as f:
+        users = len(json.load(f))
+    sess.client("s3").upload_file(path, out["bucket"], "model/profiles.json")
+    print(f"uploaded results/model/profiles.json ({users} users) to s3://{out['bucket']}/model/profiles.json\n"
+          "The Lambda rba-profile-loader now rewrites these profiles in DynamoDB (takes a few seconds).\n"
+          "Accounts made on the login site (site:<name>) and the thresholds are not changed.")
 
 
 def pause(sess, a):
@@ -187,6 +209,8 @@ def status(sess, a):
     for i in g["Instances"]:
         print("  ", i["InstanceId"], i["AvailabilityZone"], i["LifecycleState"])
     print("demo:     ", out["api_url"], "\ndashboard:", out["dashboard"])
+    if out.get("site_url"):
+        print("site:     ", out["site_url"])
 
 
 def down(sess, a):
@@ -224,14 +248,14 @@ def down(sess, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["up", "train", "live", "status", "pause", "down"])
+    ap.add_argument("command", choices=["up", "train", "live", "status", "reset-demo", "pause", "down"])
     ap.add_argument("--email", help="address for alarms and the cost alert")
     ap.add_argument("--region", default="eu-north-1", help="AWS projects on the Free plan allow only their own region")
     ap.add_argument("--yes", action="store_true", help="down: do not ask")
     a = ap.parse_args()
     os.environ.setdefault("AWS_PROFILE", "rba")  # created by: aws login --profile rba
     sess = boto3.Session(region_name=a.region)
-    globals()[a.command](sess, a)
+    globals()[a.command.replace("-", "_")](sess, a)
 
 
 if __name__ == "__main__":

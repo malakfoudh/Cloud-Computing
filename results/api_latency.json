@@ -1,20 +1,21 @@
 {
-  "api_url": "http://rba-alb-917961809.eu-north-1.elb.amazonaws.com",
+  "api_url": "https://d3powe8k9hxpf9.cloudfront.net",
   "region": "eu-north-1",
-  "measured": "2026-12-17T12:10:19Z",
+  "measured": "2026-12-17T22:36:05Z",
   "levels": [
     {
       "concurrency": 1,
       "requests": 300,
       "errors": 0,
-      "p50_ms": 178.4,
-      "p95_ms": 259.2,
-      "p99_ms": 334.1,
-      "mean_ms": 196.0,
-      "server_p50_ms": 18.2,
-      "throughput_rps": 5.1,
+      "p50_ms": 307.1,
+      "p95_ms": 385.4,
+      "p99_ms": 497.4,
+      "mean_ms": 317.7,
+      "server_p50_ms": 18.6,
+      "throughput_rps": 3.1,
       "decisions": {
-        "ALLOW": 299,
+        "ALLOW": 298,
+        "STEP_UP": 1,
         "BLOCK": 1
       }
     },
@@ -22,44 +23,45 @@
       "concurrency": 5,
       "requests": 300,
       "errors": 0,
-      "p50_ms": 178.0,
-      "p95_ms": 249.4,
-      "p99_ms": 315.0,
-      "mean_ms": 191.5,
-      "server_p50_ms": 19.4,
-      "throughput_rps": 25.8,
+      "p50_ms": 303.9,
+      "p95_ms": 391.0,
+      "p99_ms": 420.9,
+      "mean_ms": 312.1,
+      "server_p50_ms": 19.6,
+      "throughput_rps": 15.9,
       "decisions": {
-        "ALLOW": 300
+        "ALLOW": 296,
+        "STEP_UP": 4
       }
     },
     {
       "concurrency": 10,
       "requests": 300,
       "errors": 0,
-      "p50_ms": 188.6,
-      "p95_ms": 323.8,
-      "p99_ms": 422.7,
-      "mean_ms": 213.0,
-      "server_p50_ms": 23.3,
-      "throughput_rps": 46.4,
+      "p50_ms": 308.1,
+      "p95_ms": 378.3,
+      "p99_ms": 473.4,
+      "mean_ms": 317.9,
+      "server_p50_ms": 20.3,
+      "throughput_rps": 31.0,
       "decisions": {
-        "ALLOW": 298,
-        "BLOCK": 2
+        "ALLOW": 296,
+        "STEP_UP": 4
       }
     },
     {
       "concurrency": 20,
       "requests": 300,
       "errors": 0,
-      "p50_ms": 206.4,
-      "p95_ms": 263.0,
-      "p99_ms": 340.2,
-      "mean_ms": 212.9,
-      "server_p50_ms": 30.6,
-      "throughput_rps": 90.1,
+      "p50_ms": 351.4,
+      "p95_ms": 765.3,
+      "p99_ms": 1052.8,
+      "mean_ms": 393.8,
+      "server_p50_ms": 29.2,
+      "throughput_rps": 49.7,
       "decisions": {
-        "ALLOW": 299,
-        "STEP_UP": 1
+        "ALLOW": 296,
+        "STEP_UP": 4
       }
     }
   ]

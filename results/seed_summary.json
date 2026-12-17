@@ -13,15 +13,21 @@
       "baseline_detection": 0.918,
       "baseline_fcr": 0.0041,
       "baseline_f1": 0.5781,
-      "proposed_detection": 0.9336,
-      "proposed_fcr": 0.0049,
-      "proposed_f1": 0.5444,
-      "proposed_account_detection": 0.9431,
+      "proposed_detection": 0.9688,
+      "proposed_fcr": 0.0121,
+      "proposed_f1": 0.3421,
+      "proposed_account_detection": 0.9593,
       "baseline_account_detection": 0.9024,
-      "lowfriction_detection": 0.7617,
-      "lowfriction_fcr": 0.0006,
-      "lowfriction_f1": 0.78,
-      "auc": 0.9966
+      "lowfriction_detection": 0.9453,
+      "lowfriction_fcr": 0.0097,
+      "lowfriction_f1": 0.3863,
+      "auc": 0.9966,
+      "modelonly_detection": 0.9336,
+      "modelonly_fcr": 0.0049,
+      "modelonly_f1": 0.5444,
+      "rulesonly_detection": 0.9258,
+      "rulesonly_fcr": 0.0095,
+      "rulesonly_f1": 0.3838
     },
     {
       "seed": 1,
@@ -29,15 +35,21 @@
       "baseline_detection": 0.8015,
       "baseline_fcr": 0.0046,
       "baseline_f1": 0.516,
-      "proposed_detection": 0.874,
-      "proposed_fcr": 0.0046,
-      "proposed_f1": 0.5498,
-      "proposed_account_detection": 0.9074,
+      "proposed_detection": 0.8969,
+      "proposed_fcr": 0.01,
+      "proposed_f1": 0.3787,
+      "proposed_account_detection": 0.9352,
       "baseline_account_detection": 0.8333,
-      "lowfriction_detection": 0.6412,
-      "lowfriction_fcr": 0.0005,
-      "lowfriction_f1": 0.7149,
-      "auc": 0.9926
+      "lowfriction_detection": 0.8244,
+      "lowfriction_fcr": 0.0079,
+      "lowfriction_f1": 0.4041,
+      "auc": 0.9926,
+      "modelonly_detection": 0.874,
+      "modelonly_fcr": 0.0046,
+      "modelonly_f1": 0.5498,
+      "rulesonly_detection": 0.8168,
+      "rulesonly_fcr": 0.0078,
+      "rulesonly_f1": 0.4042
     },
     {
       "seed": 2,
@@ -45,15 +57,21 @@
       "baseline_detection": 0.9559,
       "baseline_fcr": 0.0042,
       "baseline_f1": 0.5696,
-      "proposed_detection": 0.9427,
-      "proposed_fcr": 0.0049,
-      "proposed_f1": 0.5271,
-      "proposed_account_detection": 0.9579,
+      "proposed_detection": 0.9868,
+      "proposed_fcr": 0.013,
+      "proposed_f1": 0.3122,
+      "proposed_account_detection": 0.9895,
       "baseline_account_detection": 0.9474,
-      "lowfriction_detection": 0.6784,
-      "lowfriction_fcr": 0.0004,
-      "lowfriction_f1": 0.7458,
-      "auc": 0.9988
+      "lowfriction_detection": 0.9604,
+      "lowfriction_fcr": 0.0103,
+      "lowfriction_f1": 0.3548,
+      "auc": 0.9988,
+      "modelonly_detection": 0.9427,
+      "modelonly_fcr": 0.0049,
+      "modelonly_f1": 0.5271,
+      "rulesonly_detection": 0.9559,
+      "rulesonly_fcr": 0.0102,
+      "rulesonly_f1": 0.3569
     },
     {
       "seed": 3,
@@ -61,15 +79,21 @@
       "baseline_detection": 0.9184,
       "baseline_fcr": 0.0039,
       "baseline_f1": 0.6279,
-      "proposed_detection": 0.9558,
-      "proposed_fcr": 0.0048,
-      "proposed_f1": 0.6017,
-      "proposed_account_detection": 0.9583,
+      "proposed_detection": 0.9626,
+      "proposed_fcr": 0.0099,
+      "proposed_f1": 0.4285,
+      "proposed_account_detection": 0.9667,
       "baseline_account_detection": 0.9,
-      "lowfriction_detection": 0.7143,
-      "lowfriction_fcr": 0.0004,
-      "lowfriction_f1": 0.785,
-      "auc": 0.9983
+      "lowfriction_detection": 0.9286,
+      "lowfriction_fcr": 0.0074,
+      "lowfriction_f1": 0.4849,
+      "auc": 0.9983,
+      "modelonly_detection": 0.9558,
+      "modelonly_fcr": 0.0048,
+      "modelonly_f1": 0.6017,
+      "rulesonly_detection": 0.9218,
+      "rulesonly_fcr": 0.0073,
+      "rulesonly_f1": 0.4857
     },
     {
       "seed": 4,
@@ -77,15 +101,21 @@
       "baseline_detection": 0.8241,
       "baseline_fcr": 0.0046,
       "baseline_f1": 0.4626,
-      "proposed_detection": 0.9095,
-      "proposed_fcr": 0.0055,
-      "proposed_f1": 0.4548,
+      "proposed_detection": 0.9196,
+      "proposed_fcr": 0.0126,
+      "proposed_f1": 0.274,
       "proposed_account_detection": 0.9529,
       "baseline_account_detection": 0.8588,
-      "lowfriction_detection": 0.6131,
-      "lowfriction_fcr": 0.0003,
-      "lowfriction_f1": 0.7114,
-      "auc": 0.9961
+      "lowfriction_detection": 0.8643,
+      "lowfriction_fcr": 0.0106,
+      "lowfriction_f1": 0.293,
+      "auc": 0.9961,
+      "modelonly_detection": 0.9095,
+      "modelonly_fcr": 0.0055,
+      "modelonly_f1": 0.4548,
+      "rulesonly_detection": 0.8241,
+      "rulesonly_fcr": 0.0105,
+      "rulesonly_f1": 0.2825
     }
   ],
   "aggregate": {
@@ -106,40 +136,64 @@
       "std": 0.0633
     },
     "proposed_detection": {
-      "mean": 0.9231,
-      "std": 0.0322
+      "mean": 0.9469,
+      "std": 0.0373
     },
     "proposed_fcr": {
-      "mean": 0.0049,
-      "std": 0.0003
+      "mean": 0.0115,
+      "std": 0.0015
     },
     "proposed_f1": {
-      "mean": 0.5356,
-      "std": 0.053
+      "mean": 0.3471,
+      "std": 0.0596
     },
     "proposed_account_detection": {
-      "mean": 0.9439,
-      "std": 0.0213
+      "mean": 0.9607,
+      "std": 0.0199
     },
     "baseline_account_detection": {
       "mean": 0.8884,
       "std": 0.0439
     },
     "lowfriction_detection": {
-      "mean": 0.6817,
-      "std": 0.0588
+      "mean": 0.9046,
+      "std": 0.0579
     },
     "lowfriction_fcr": {
-      "mean": 0.0004,
-      "std": 0.0001
+      "mean": 0.0092,
+      "std": 0.0014
     },
     "lowfriction_f1": {
-      "mean": 0.7474,
-      "std": 0.0348
+      "mean": 0.3846,
+      "std": 0.0702
     },
     "auc": {
       "mean": 0.9965,
       "std": 0.0024
+    },
+    "modelonly_detection": {
+      "mean": 0.9231,
+      "std": 0.0322
+    },
+    "modelonly_fcr": {
+      "mean": 0.0049,
+      "std": 0.0003
+    },
+    "modelonly_f1": {
+      "mean": 0.5356,
+      "std": 0.053
+    },
+    "rulesonly_detection": {
+      "mean": 0.8889,
+      "std": 0.0639
+    },
+    "rulesonly_fcr": {
+      "mean": 0.0091,
+      "std": 0.0014
+    },
+    "rulesonly_f1": {
+      "mean": 0.3826,
+      "std": 0.0738
     }
   }
 }

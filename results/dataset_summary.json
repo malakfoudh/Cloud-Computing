@@ -43,5 +43,5 @@
   },
   "countries": 15,
   "distinct_ips": 102795,
-  "preprocess_seconds": 4.07
+  "preprocess_seconds": 4.0
 }

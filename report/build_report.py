@@ -5,9 +5,15 @@ results/real_data/ (public RBA dataset), so running the jobs on AWS and then thi
 script gives a report that matches the cloud runs.
 
 Usage: python report/build_report.py [--results results] [--out report/CS489_Phase2_Report.docx]
+
+For testing, point it at another results folder with --results or the RBA_RESULTS environment variable. Files that
+are missing there (live-service tests, public-data results, some figures) are taken from the repository's results/;
+the check that the results come from AWS is then skipped. The default is the repository's results/.
 """
 import argparse
+import datetime
 import json
+import math
 import os
 import re
 from copy import deepcopy
@@ -29,7 +35,34 @@ PRICE = {"m7i-flex.large": 0.10175, "t3.micro": 0.0108, "alb_hour": 0.02394, "na
 
 # --------------------------------------------------------------------------- helpers
 def pct(x, d=1):
-    return f"{100 * x:.{d}f}"
+    return "n/a" if x is None else f"{100 * x:.{d}f}"
+
+
+def num(x, spec=".3f"):
+    return "n/a" if x is None else format(x, spec)
+
+
+def cnt(x):
+    return "n/a" if x is None else f"{x:,}"
+
+
+def pval(p):
+    """McNemar p-value as text."""
+    if p is None:
+        return "n/a"
+    return "< 0.001" if p < 0.001 else f"= {p:.3f}" if p < 0.01 else f"= {p:.2f}"
+
+
+def roman(n):
+    out = ""
+    for v, r in ((10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while n >= v:
+            out, n = out + r, n - v
+    return out
+
+
+def plural(n, one, many=None):
+    return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
 def clear_runs(p, keep=0):
@@ -198,31 +231,101 @@ def find_par(doc, startswith):
 
 
 # --------------------------------------------------------------------------- content
-BASE, PROP, LOW = "Baseline (static rules)", "Proposed (learned risk model)", "Proposed, low-friction (max-F1)"
+BASE, STRICT = "Baseline (static rules)", "Baseline, strict device rule"
+PROP, LOW = "Proposed (model + rules)", "Proposed, low-friction (model + rules)"
+MO, MOLF, RO = "Proposed model only (no rules)", "Proposed model only, low-friction (no rules)", "Rules only"
+OLD_PROP, OLD_LOW = "Proposed (learned risk model)", "Proposed, low-friction (max-F1)"  # still keys of `ablation`
+MODEL = OLD_PROP  # key of the learned model alone in `ablation`, `roc` and `thresholds`
 UNC = "Learned model, unconstrained"
+ALT_RESULTS = os.path.join(ROOT, "results")  # fallback for files missing from a test results folder
+WARNINGS = []
+# The live-service tests (api_latency.json, autoscaling.json) were run before the hard rules and the demo site existed.
+# Set to False after re-running infra/scale_test.py and deploy/load_test.py against the new deployment.
+LOAD_TEST_BEFORE_RULES = False
+# The rule-choice numbers (new IP vs new ASN vs new device) come from results/rule_candidates.json,
+# written by: python -m rba.rule_candidates --processed s3://BUCKET/processed/events.csv.gz --results results/
+
+
+def warn(msg):
+    WARNINGS.append(msg)
+    print("WARNING:", msg)
+
+
+def resolve(results, name):
+    """Path of a results file: the chosen folder first, then the repository's results/."""
+    for base in (results, ALT_RESULTS):
+        path = os.path.join(base, name)
+        if os.path.exists(path):
+            return path
+    return os.path.join(results, name)
+
+
+def empty_metrics():
+    keys = ("TP", "FP", "FN", "TN", "detection_rate", "false_challenge_rate", "precision", "f1", "challenge_rate", "auc",
+            "block_rate_ato", "block_rate_legit")
+    return {k: None for k in keys}
+
+
+def adapt(m, name):
+    """Results written before the hard rules existed use the old keys: map them (loudly) so the build does not fail."""
+    main = m["main"]
+    if PROP in main:
+        return m
+    warn(f"{name} has the pre-rules keys; the proposed rows show the model WITHOUT rules and the rules-only row is empty")
+    for key, old in ((PROP, OLD_PROP), (LOW, OLD_LOW)):
+        main[key] = dict(main[old], **{k: m["ablation"][OLD_PROP].get(k) for k in ("block_rate_ato", "block_rate_legit")})
+    main[MO], main[MOLF] = main[PROP], main[LOW]
+    main[RO] = empty_metrics()
+    m.setdefault("uncertainty_model_only", m["uncertainty"])
+    for k in ("rules_ablation", "rule_stats", "lockout", "rules_validation"):
+        m.setdefault(k, {})
+    m["false_challenge_causes"].setdefault("proposed", {})
+    m.setdefault("pre_rules", True)
+    for row in m["by_attack"].values():
+        row.setdefault("proposed_model_only", row["proposed"])
+        row.setdefault("rules_only", None)
+    return m
 
 
 def load(results):
     def j(name):
-        with open(os.path.join(results, name)) as f:
+        with open(resolve(results, name)) as f:
             return json.load(f)
-    return {"gen": j("metrics.json"), "gen_ds": j("dataset_summary.json"), "gen_log": j("pipeline_log.json"),
-            "seeds": j("seed_summary.json"), "api": j("api_latency.json"), "scale": j("autoscaling.json"), "sig": j("significance.json"),
-            "pub": j("real_data/metrics.json"), "pub_ds": j("real_data/dataset_summary.json"),
-            "pub_log": j("real_data/pipeline_log.json"), "file": j("real_data/real_data_summary.json")}
+    out = {"gen": adapt(j("metrics.json"), "metrics.json"), "gen_ds": j("dataset_summary.json"), "gen_log": j("pipeline_log.json"),
+           "seeds": j("seed_summary.json"), "api": j("api_latency.json"), "scale": j("autoscaling.json"), "sig": j("significance.json"),
+           "pub": adapt(j("real_data/metrics.json"), "real_data/metrics.json"), "pub_ds": j("real_data/dataset_summary.json"),
+           "pub_log": j("real_data/pipeline_log.json"), "file": j("real_data/real_data_summary.json"),
+           "cand": j("rule_candidates.json")}
+    return out
+
+
+def blocked(m, key=PROP):
+    """(takeovers blocked, legitimate logins blocked) from the block rates of a main-table row."""
+    row, n = m["main"][key], m["test_counts"]
+    if row.get("block_rate_ato") is None:
+        return None, None
+    return round(row["block_rate_ato"] * n["ato"]), round(row["block_rate_legit"] * n["legit"])
 
 
 def build(results, out_path):
     R = load(results)
     G, GD, V, VD, F, seeds = R["gen"], R["gen_ds"], R["pub"], R["pub_ds"], R["file"], R["seeds"]
+    C = R["cand"]; CC = C["candidates"]
+    QUICK = {"missed": C["missed_by_first_rule_set"], "targeted": C["missed_targeted"],
+             "dev_gain": CC["new_device"]["extra_caught"], "dev_cost": CC["new_device"]["extra_legit_challenged"],
+             "dev_fcr": round(100 * CC["new_device"]["fcr"], 2), "asn_gain": CC["new_asn"]["extra_caught"],
+             "asn_cost": CC["new_asn"]["extra_legit_challenged"], "ip_fcr": round(100 * CC["new_ip"]["fcr"])}
     cloud, env = V["environment"]["cloud"], V["environment"]
-    assert all(m["environment"]["cloud"].get("platform") == "AWS EC2" for m in (G, V)), "results are not from AWS"
+    if os.path.abspath(results) == os.path.abspath(ALT_RESULTS):
+        assert all(m["environment"]["cloud"].get("platform") == "AWS EC2" for m in (G, V)), "results are not from AWS"
+    else:
+        warn(f"results taken from {results}: the 'AWS EC2' check is skipped and missing files come from results/")
     region, itype = cloud["region"], cloud["instance_type"]
     account = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
     bucket = account["bucket"]
-    gb, gp, gl = (G["main"][k] for k in (BASE, PROP, LOW))
-    vb, vp, vl = (V["main"][k] for k in (BASE, PROP, LOW))
-    U = V["uncertainty"]
+    gb, gst, gp, gl, gm, gr = (G["main"][k] for k in (BASE, STRICT, PROP, LOW, MO, RO))
+    vb, vst, vp, vl, vm, vr = (V["main"][k] for k in (BASE, STRICT, PROP, LOW, MO, RO))
+    U, Um = V["uncertainty"], V["uncertainty_model_only"]
     gA, vA = G["ablation"], V["ablation"]
     gw, vw, guw = (dict(zip(x["inputs"], x["weights"])) for x in (G["model"], V["model"], G["model_unconstrained"]))
     agg, lib = seeds["aggregate"], env["libs"]
@@ -232,9 +335,50 @@ def build(results, out_path):
     sc = R["scale"]
     s42, s5 = R["sig"]["runs"]["seed-42"], R["sig"]["all_seeds"]
     up = next(r["second"] for r in sc["timeline"] if r["in_service"] == 4)
-    ci = lambda who: "{:.0f}–{:.0f}%".format(*[100 * x for x in U["all"][who]["detection_ci95"]])  # noqa: E731
-    roc = V["roc"][PROP]
-    near = max((t for f, t in zip(roc["fpr"], roc["tpr"]) if f <= 0.0612))
+    ci = lambda who, u=U: "{:.0f}–{:.0f}%".format(*[100 * x for x in u["all"][who]["detection_ci95"]])  # noqa: E731
+    roc = V["roc"].get(PROP) or V["roc"][MODEL]
+    near_fpr = 0.0612
+    near = max((t for f, t in zip(roc["fpr"], roc["tpr"]) if f <= near_fpr))
+    cfg = G["config"]
+    sc_cfg, ctx_cfg = cfg["scoring"], cfg["scoring"]["context"]
+    vrs = V.get("rule_stats") or {k: {"takeovers": 0, "legit": 0} for k in ("rule_new_user", "locked")}
+    lock = G["lockout"]["constants"] if G.get("lockout") else {"failures": 5, "window_s": 3600, "lock_s": 300}
+    th = G["thresholds"]["deployed"]
+    gc = G["false_challenge_causes"]["proposed"]
+    gcb = G["false_challenge_causes"]["baseline"]
+    rs, ra = G["rule_stats"], G["rules_ablation"]
+    gbl_p, gbl_m, vbl_p = blocked(G), blocked(G, MO), blocked(V)
+    n_seeds = len(seeds["seeds"])
+    seed_runs = seeds["runs"]
+    base_better = sum(1 for r in seed_runs if r["baseline_detection"] > r["proposed_detection"])
+    first_pct = 100 * U["first_login"]["baseline"]["legit"] / n_v["legit"]
+    ratio = gp["false_challenge_rate"] / gb["false_challenge_rate"]
+    # ---- the statements the interpretation relies on: warn if the numbers stop supporting them ----
+    claims = {
+        "model+rules catches more takeovers than the baseline (generated)": gp["TP"] > gb["TP"],
+        "model+rules challenges more legitimate logins than the baseline (generated)": gp["FP"] > gb["FP"],
+        "impossible travel is the largest cause of false challenges (generated)":
+            gc["impossible_travel"] > gc["new_country"] and gc["impossible_travel"] > gc["model_only"],
+        "new_country is more efficient than impossible_travel (generated)":
+            ra["new_country"]["precision"] > ra["impossible_travel"]["precision"],
+        "new_user and lockout never fire (generated test period)":
+            rs["rule_new_user"] == {"takeovers": 0, "legit": 0} and rs["locked"] == {"takeovers": 0, "legit": 0},
+    }
+    if s42["mcnemar_exact_p"] < 0.05:
+        gain_txt = f"the gain in detection is significant in the main run (McNemar p {pval(s42['mcnemar_exact_p'])})"
+    elif s5["mcnemar_exact_p"] < 0.05:
+        gain_txt = f"the gain in detection is significant only when pooled over {n_seeds} seeds (McNemar p {pval(s5['mcnemar_exact_p'])})"
+    else:
+        gain_txt = "the gain in detection is not significant"
+    CLAIMS = {"travel_main_cause": claims["impossible travel is the largest cause of false challenges (generated)"]}
+    if V.get("rule_stats"):
+        claims["impossible travel never fires on the public data (no coordinates)"] = \
+            V["rule_stats"]["rule_impossible_travel"] == {"takeovers": 0, "legit": 0}
+    claims["seed-42 row of seed_summary equals the main run"] = abs(seed_runs[0]["proposed_detection"] - gp["detection_rate"]) < 1e-4 \
+        and abs(seed_runs[0]["proposed_fcr"] - gp["false_challenge_rate"]) < 1e-4 and seed_runs[0]["seed"] == cfg["seed"]
+    for text, ok in claims.items():
+        if not ok:
+            warn("interpretation no longer matches the numbers: " + text)
 
     doc = Document(TEMPLATE)
     P_ = lambda s: find_par(doc, s)  # noqa: E731
@@ -264,18 +408,18 @@ def build(results, out_path):
     # ---- abstract ----
     set_text(P_("Abstract"), (
         "Zero-trust security verifies every access request, but asking for multi-factor authentication (MFA) at "
-        "every login annoys users. This paper presents a cloud prototype that gives each login a risk score from "
-        "its time, device, network and the user's past behaviour, and asks for MFA only when the risk is high. It "
-        "runs on Amazon Web Services inside our own virtual network: a batch server prepares data, trains and tests, and "
-        "a load-balanced, automatically scaled group of servers answers logins in real time. A static "
-        "rule baseline is compared with a learned risk model on two datasets: a sample of a public dataset "
-        f"synthesized from real logins ({VD['rows']:,} logins) and our own generated data ({GD['rows']:,} logins). On the "
-        f"public data the two methods are tied: {vp['TP']} against {vb['TP']} of {n_v['ato']} takeovers caught, with "
-        f"{pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}% false challenges. On the generated data, where "
-        f"users have long histories, the proposed model caught {pct(gp['detection_rate'])}% against {pct(gb['detection_rate'])}% at "
-        f"{pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}% false challenges. Under load the service grew from two "
-        f"to four servers and answered {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. Risk scoring "
-        "gave a small gain over simple rules on generated data and no measurable gain on public data."), keep=2)
+        "every login annoys users. This paper presents a cloud prototype that scores each login from its time, device, "
+        "network and the user's past behaviour, adds hard rules (new user, new country, new device, impossible travel, account lockout) "
+        "and asks for MFA only when the risk is high. It runs on Amazon Web Services in our own virtual network: a batch "
+        "server prepares data, trains and tests; an automatically scaled group of servers behind a load balancer answers "
+        "logins in real time; and a demo site behind CloudFront lets people sign up and log in over HTTPS. A static rule "
+        "baseline is compared with the deployed policy (model plus rules) and with each part alone on two datasets: a sample of a "
+        f"public dataset ({VD['rows']:,} logins) and our generated data ({GD['rows']:,} logins). On the generated data the "
+        f"deployed policy caught {pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for the baseline, "
+        f"but challenged {pct(gp['false_challenge_rate'], 2)}% of legitimate logins against {pct(gb['false_challenge_rate'], 2)}%"
+        f"{', most of all because of the impossible-travel rule' if CLAIMS['travel_main_cause'] else ''}. {gain_txt[0].upper() + gain_txt[1:]}. On the public data it caught {vp['TP']} "
+        f"against {vb['TP']} of {n_v['ato']} takeovers with {pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}% false challenges. "
+        f"Under load the service grew from two to four servers and answered {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors."), keep=2)
     set_text(P_("Index Terms"), "account takeover, auto scaling, AWS, risk-based authentication, "
                                 "user behaviour analytics, zero trust.", keep=2)
 
@@ -298,13 +442,15 @@ def build(results, out_path):
         "instead of a yes/no rule. Phase 1 approved this idea; Phase 2 implements and tests it."))
     bl = [x for x in doc.paragraphs if x.style.name == "List Paragraph"][:4]
     set_text(bl[0], "A working prototype of a risk-adaptive authentication service on AWS, created from one "
-                    "CloudFormation template (VPC, EC2, load balancer, Auto Scaling, S3, DynamoDB, Lambda, IAM, CloudWatch).")
+                    "CloudFormation template (VPC, EC2, load balancer, Auto Scaling, CloudFront, S3, DynamoDB, Lambda, IAM, CloudWatch), "
+                    "with a sign-up and login demo site.")
     set_text(bl[1], f"Two datasets stored in Amazon S3 and processed on EC2: a sample of the public RBA dataset [7] "
                     f"({VD['rows']:,} logins) and generated data ({GD['rows']:,} logins).")
-    set_text(bl[2], "A static-rule baseline and a proposed monotone risk model, compared with all settings "
-                    "chosen before the test period.")
-    set_text(bl[3], "An evaluation with confidence intervals: the model is better than simple rules on generated data with long "
-                    "user histories, but not measurably better on public data, where most users log in only a few times.")
+    set_text(bl[2], "A static-rule baseline and a proposed policy made of a monotone risk model and hard rules, with "
+                    "ablations of each part, all settings chosen before the test period.")
+    set_text(bl[3], "An honest evaluation with confidence intervals and significance tests: the deployed policy catches more takeovers "
+                    "than simple rules on generated data, at the price of more false challenges; on public data the difference is "
+                    + ("not " if U["mcnemar_exact_p"] >= 0.05 else "") + "significant.")
     set_text(P_("[End with a one-sentence outline"), (
         "Section II reviews related work, Section III describes the data, Section IV the cloud architecture, "
         "Section V the methods, Section VI the experimental setup, Section VII the results, and Sections VIII and "
@@ -347,7 +493,7 @@ def build(results, out_path):
         "*Generated data.* Our generator (rba/generate_data.py) adds what the public set lacks: "
         f"coordinates, attack types and long histories ({GD['users']:,} users, 120 days). Honest users travel, change devices, use VPNs "
         "and mistype passwords. Three attacks are injected: credential stuffing, phishing from another "
-        "country, and targeted attacks that copy the victim's country and device. Table I summarises both sets."))
+        "country, and targeted attacks from the victim's own country, on a residential or mobile network, at the victim's usual hours, often with a common device. Table I summarises both sets."))
     fill_table(T[1], [
         ["Public: source", "RBA dataset [7], synthesized by its authors from real logins; our sample"],
         ["Public: size", f"{VD['rows']:,} logins, {VD['users']:,} users, {VD['ato_logins']} takeovers, Feb–Nov 2020"],
@@ -378,16 +524,28 @@ def build(results, out_path):
 
     # ---- IV. Architecture ----
     p = set_text(P_("[Describe the end-to-end flow"), (
-        "Fig. 1 shows what is deployed. *Real-time path:* (1) a user opens the demo page or a login service sends a "
-        "login; (2) the internet gateway passes it to the Application Load Balancer in the two public subnets; (3) the load balancer "
-        "picks a healthy web server in one of two private subnets; (4) the server reads the user's profile "
-        "from DynamoDB, computes the score, answers ALLOW, STEP_UP or BLOCK, and stores the decision."))
-    para_after(p, (
+        "Fig. 1 shows what is deployed. *Real-time path:* (1) a user opens the demo site over HTTPS, which Amazon CloudFront "
+        "terminates; (2) CloudFront forwards the request over HTTP to the Application Load Balancer and adds the viewer's IP "
+        "address, network (ASN), country, city and position as headers, plus a secret header X-Origin-Verify; (3) the internet "
+        "gateway passes it to the load balancer in the two public subnets; (4) the load balancer picks a healthy web server in one "
+        "of two private subnets; (5) the server reads and writes the user's profile in DynamoDB (through the gateway endpoint), "
+        "applies the model and the hard rules, answers ALLOW, STEP_UP or BLOCK with the reasons, and stores the decision. A login "
+        "service of another company can still call POST /login-risk on the load balancer directly."))
+    p = para_after(p, (
         "*Batch path:* (A) the EC2 worker downloads the public dataset from Zenodo through the NAT gateway; (B) it reads "
         "code and data from S3 and writes processed data, results and, for the generated data, the live model back; (C) a new profiles file in S3 starts a "
         "Lambda function, which (D) copies the profiles into DynamoDB; (E) web servers load the model from S3 when "
         "they start. One CloudFormation template "
         "(infra/template.yaml) creates everything except the batch worker and the cost alert, which our scripts create."))
+    para_after(p, (
+        "*Login demo site.* The page /site (demo/site.html) lets a person sign up and log in. Accounts live in the DynamoDB table "
+        "rba-accounts (passwords are stored as salted scrypt hashes and compared in constant time). The browser sends its own "
+        "latitude and longitude (only if the user allows it; otherwise the approximate position of the network from CloudFront is "
+        "used), browser, operating system and device type. Everything else is taken on the server: the time comes from the server clock "
+        "(a time sent by the client is ignored), and IP address, network, country and city come from the CloudFront headers. "
+        "When the decision is STEP_UP, the page shows a simulated SMS code (6 digits, single use, 5 tries, valid 5 minutes). After "
+        f"{lock['failures']} wrong passwords within {lock['window_s'] // 3600} hour the account is locked for {lock['lock_s'] // 60} minutes and the page shows "
+        "a countdown."))
     picture_in_cell(T[2].rows[0].cells[0], os.path.join(ROOT, "docs", "architecture.png"), 6.3)
     set_table_width(T[2], 7.0)
     fig1 = P_("Fig. 1.")
@@ -397,12 +555,13 @@ def build(results, out_path):
     section_break_after(before, 2)
     section_break_after(fig1, 1)
     fill_table(T[3], [
+        ["Amazon CloudFront", "HTTPS for the demo site; viewer location headers", "1 distribution, default certificate, caching off, secret origin header"],
         ["Amazon VPC", "Private network", "10.20.0.0/16, 2 public + 2 private subnets in 2 zones, internet gateway, 1 NAT, S3 and DynamoDB endpoints"],
         ["Amazon EC2 (batch)", "Preprocessing, training, tests", f"{itype}, 2 vCPU, 8 GiB, 16 GB gp3, key pair rba-key"],
-        ["Amazon EC2 (web)", "Demo page and risk engine", "t3.micro, 2 vCPU, 1 GiB, 8 GB gp3, launch template rba-web"],
+        ["Amazon EC2 (web)", "Demo page, login site and risk engine", "t3.micro, 2 vCPU, 1 GiB, 8 GB gp3, launch template rba-web"],
         ["Load balancer, Auto Scaling", "Spread and scale traffic", f"Application LB; 2 to 4 servers, target 300 requests/min per server"],
         ["Amazon S3", "Data, results, model, code", "Versioning, encryption, public access blocked"],
-        ["Amazon DynamoDB", "Profiles, IP activity, decisions", "3 tables, on-demand, encrypted"],
+        ["Amazon DynamoDB", "Profiles, accounts, IP activity, decisions", "4 tables, on-demand, encrypted"],
         ["AWS Lambda", "Publishes a new model", "Python 3.12, 1024 MB, own role and log group"],
         ["Amazon CloudWatch", "Monitoring", "Dashboard, 3 log groups, 3 alarms with e-mail"],
         ["AWS IAM", "Access control", "3 roles, 3 member users"],
@@ -419,18 +578,27 @@ def build(results, out_path):
 
     sec = set_text(P_("[Describe IAM roles/users"), (
         "*Roles.* No access key exists in the code or repository. Each part has its own role with only the rights it "
-        "needs: the batch role can read the code and can read and write only the project's data folders; the web role can read code/ and model/ "
-        "and use the three tables; the Lambda role can read one file and write one table. The "
+        "needs: the batch role can read the code and can read and write only the project's data folders; the web role can read code/ and model/, "
+        "use the profile, IP and decision tables with only the actions it needs, and call only GetItem, PutItem and UpdateItem on the "
+        "accounts table (no scan, no delete); the Lambda role can read one file and write one table. The "
         "two EC2 roles also allow Session Manager, so no SSH is needed. Each "
         "member has an IAM user with read-only rights. Our type of account (an AWS project on the Free plan) does not allow "
         "IAM groups or console passwords, so policies are attached to the users directly and these users cannot sign in to the console."))
-    para_after(sec, (
+    net = para_after(sec, (
         "*Network.* Only the load balancer accepts traffic from the internet, on port 80. Web servers accept "
         "port 8080 from the load balancer only, and nobody can connect to the batch worker. No security group opens SSH. "
         "Public subnets route to the internet gateway. Private subnets have no public addresses and reach the internet only outwards "
         "through the NAT gateway; S3 and DynamoDB traffic uses gateway endpoints instead. We use one NAT gateway to save cost; "
-        "production should use one per zone. Disks, bucket and tables are encrypted, and servers require IMDSv2. Visitors use "
-        "plain HTTP because a certificate needs a domain name we do not own, so the demo must not receive real passwords."))
+        "production should use one per zone. Disks, bucket and tables are encrypted, and servers require IMDSv2."))
+    para_after(net, (
+        "*HTTPS and the origin secret.* Browsers give a page the user's position only if the page is served over HTTPS, and a "
+        "certificate for the load balancer needs a domain name we do not own. We therefore put Amazon CloudFront in front of the load "
+        "balancer: visitors use HTTPS with the default *.cloudfront.net certificate, and CloudFront adds the viewer's country, city, "
+        "network and position as headers. The load balancer itself still listens on port 80 because the original POST /login-risk "
+        "API stays reachable for a login server. To stop anybody from forging the location headers, CloudFront adds a secret header "
+        "X-Origin-Verify, and the web servers refuse every /site/ API call without it (HTTP 403, constant-time comparison). The "
+        "secret is generated by our stack script, is never printed or stored in the repository, and reaches the servers as a "
+        "stack parameter. Passwords and one-time codes are stored only as salted hashes. The demo is still not for real passwords."), like=sec)
 
     secs = R["gen_log"]["total_seconds"] + F["seconds"] + R["pub_log"]["total_seconds"]
     fixed = PRICE["alb_hour"] + PRICE["nat_hour"] + 3 * PRICE["ipv4_hour"]
@@ -440,7 +608,8 @@ def build(results, out_path):
         f"${hour:.5f} per hour, about ${hour * secs / 3600:.2f}. The always-on parts cost more: load balancer "
         f"${PRICE['alb_hour']:.3f}, NAT gateway ${PRICE['nat_hour']:.3f}, three public addresses ${3 * PRICE['ipv4_hour']:.3f} and two t3.micro "
         f"servers ${2 * PRICE['t3.micro']:.3f} per hour, together about ${fixed + 2 * PRICE['t3.micro']:.2f} per hour or ${day:.2f} per day. Downloading the "
-        f"1.1 GB dataset through the NAT gateway cost about ${1.1 * PRICE['nat_gb']:.2f}. These are estimates from measured use and {region} list prices, "
+        f"{F['file']['bytes'] / 1e9:.1f} GB dataset through the NAT gateway cost about ${F['file']['bytes'] / 1e9 * PRICE['nat_gb']:.2f}. CloudFront "
+        f"is billed per request and per GB, which is negligible for the demo traffic, so it is not in these totals. These are estimates from measured use and {region} list prices, "
         "before small charges for storage, requests and logs; they are not billed amounts. The account has $180 of AWS credit, a budget alert "
         "at $2.50 and $5, and the stack is deleted after grading with one command."))
 
@@ -448,22 +617,24 @@ def build(results, out_path):
     set_text(P_("[Describe the baseline solution"), (
         "The baseline is a common static policy: ask for MFA if the login comes from a country, or a device "
         "(browser family plus operating system), never seen for the account. The first login of an account is "
-        "always challenged. It needs no training and is easy to explain, so it is a fair reference."))
+        "always challenged. It needs no training and is easy to explain, so it is a fair reference. We also report a stricter "
+        "variant that treats every new browser version as a new device."))
     p = set_text(P_("[Describe your proposed improvement"), (
-        "The proposed engine replaces yes/no rules with a graded risk score in three parts. First, for each feature k "
+        "The proposed policy has two layers: a learned risk model that gives each login a graded score, and a few hard rules and "
+        "an account lockout on top that can only raise the decision. The model comes first. For each feature k "
         "in {IP, ASN, country, browser, OS, device type, hour bin}, a behaviour term compares how common the value v "
-        "is in the whole population with how common it is for user u, following [1], with smoothing for unseen values:"))
+        f"is in the whole population with how common it is for user u, following [1], with smoothing for unseen values (α = {sc_cfg['alpha']:g}):"))
     eq = P_("[Equation, e.g.")
     set_text(eq, "r_k = log[ p̂(v) / p̂(v | u) ],  p̂(v | u) = (c_u(v) + α·p̂(v)) / (n_u + α)\t(1)")
     e2 = para_after(eq, "", like=eq)
     e2.add_run("speed = d_haversine(ℓ_last, ℓ) / Δt,   fan-out = |accounts(IP, 1 h)|\t(2)")
     para_after(eq, (
-        "where c_u(v) is how often user u used value v, n_u is the number of the user's verified logins and α = 1. "
+        "where c_u(v) is how often user u used value v, n_u is the number of the user's verified logins and α is the smoothing strength. "
         "Positive r_k means unusual for this user, negative means usual. Second, context signals are computed for "
-        "every request: travel speed since the last login, number of accounts tried from the same IP in the last hour, "
+        "every request: travel speed since the last allowed login, number of accounts tried from the same IP in the last hour, "
         "recent failed passwords, and time since the last login:"), like=p)
     t2 = para_after(e2, (
-        "Third, a logistic regression combines the 13 standardised inputs f_j into one score. All weights must be "
+        f"Third, a logistic regression combines the {len(G['model']['inputs'])} standardised inputs f_j into one score. All weights must be "
         "zero or positive (a monotone model), so a more unusual signal can never lower the risk:"), like=p)
     e3 = para_after(t2, "", like=eq)
     e3.add_run("z = b + Σ_j β_j (f_j − μ_j) / σ_j,  β_j ≥ 0\t(3)")
@@ -472,46 +643,85 @@ def build(results, out_path):
         "thresholds, τ_s and τ_b, are chosen on the validation period:"), like=p)
     e4 = para_after(t3, "", like=eq)
     e4.add_run("ALLOW if z < τ_s;  STEP_UP (MFA) if τ_s ≤ z < τ_b;  BLOCK if z ≥ τ_b\t(4)")
-    para_after(e4, (
-        "τ_b blocks at most 0.05% of legitimate validation logins. τ_s is set to the baseline's challenge rate on "
-        "validation, so both methods get the same budget of challenges. A second, low-friction τ_s that maximises "
-        "validation F1 is also reported. Profiles learn only from allowed or MFA-verified logins, so a "
+    bf = cfg["block_fcr"]
+    block_rule = ("blocks no legitimate validation login at all" if bf == 0 else
+                  f"blocks at most {pct(bf, 2)}% of the legitimate validation logins")
+    h = para_after(e4, (
+        "τ_s is set to the baseline's challenge rate on validation, so the model gets the same budget of challenges as the baseline "
+        f"(this is the \"iso-cost\" point, τ_s = {th['step_up']:.2f}). τ_b is the lowest score that {block_rule} "
+        f"(τ_b = {th['block']:.2f}). We lowered the block budget on purpose: a hard block cannot be undone by MFA, so we want no honest "
+        "user to meet it, and a takeover that scores below τ_b still gets an MFA request, so detection does not change "
+        "when τ_b rises; only fewer takeovers are blocked outright. A second, low-friction τ_s that maximises validation F1 "
+        f"({G['thresholds']['deployed_low_friction']['step_up']:.2f}) is also reported. Profiles learn only from allowed or MFA-verified logins, so a "
         "challenged attacker cannot train the victim's profile."), like=p)
+    h = para_after(h, (
+        "*Hard rules.* On top of the model decision, four rules can only raise it, never lower it: (1) a new user, whose profile has no "
+        "history, gets at least STEP_UP; (2) a login from a country never seen for the user gets at least STEP_UP; (3) a login from a browser "
+        "family or operating system never used on the account (a new device) gets at least STEP_UP, with the same device definition as the "
+        "baseline, so a new version of a known browser such as Chrome 127 to Chrome 131 does not count; (4) an impossible "
+        f"journey, where the speed since the last allowed login is above {ctx_cfg['impossible_travel_kmh']:.0f} km/h, gets at least STEP_UP. "
+        "The same function (apply_rules in rba/scoring.py) is used in the experiments and on the web servers. Every response lists the rules "
+        "that fired (reasons), so a decision can be explained."), like=p)
+    h = para_after(h, (
+        f"*Why a new device and not a new IP address.* After a first version of the rules, {QUICK['missed']} takeovers were still missed, {QUICK['targeted']} of them targeted attacks: a "
+        "local attacker in the victim's country, on a similar network and at the victim's usual hours, so only the device differs. "
+        f"In a design check on the generated test split (rba/rule_candidates.py, results/rule_candidates.json; 'seen before' replayed from the owner's logins), a rule \"new IP address → MFA\" would have caught all "
+        f"{QUICK['missed']} but would have challenged about {QUICK['ip_fcr']}% of legitimate logins, because home and mobile addresses change all the time; \"new network (ASN)\" caught "
+        f"{QUICK['asn_gain']} more for {QUICK['asn_cost']} extra prompts; \"new device\" caught {QUICK['dev_gain']} more for {QUICK['dev_cost']} extra prompts "
+        f"(about {QUICK['dev_fcr']}% false challenges in total); the exact effect of the deployed rule is in Table V. We chose the new-device rule as the best trade. The baseline already used the same device signal."), like=p)
+    h = para_after(h, (
+        f"*Lockout and server time.* {lock['failures']} failed passwords within {lock['window_s'] // 3600} hour lock the account for {lock['lock_s'] // 60} minutes; "
+        "logins are blocked while it is locked, and the failure counter starts again afterwards. During the lock even the correct password is "
+        "refused, so the lockout protects the account but also lets an attacker lock a victim out on purpose (see Section VIII). The time of every decision comes from the server clock, "
+        "never from the caller, so a client cannot hide impossible travel or the failure window by sending a different time."), like=p)
+    h = para_after(h, (
+        "*Ablation design.* To see what each part adds, the experiment reports the deployed policy (model plus rules), the model alone "
+        "with the same τ_s and τ_b (no rules), the rules and the lockout alone (no model), and each rule on its own. The thresholds of the model "
+        "are never re-tuned for the combination: the rules are added on top of the model that was validated alone, exactly as in the live service."), like=p)
     set_text(P_("[Programming language, libraries"), (
         f"The prototype uses Python {env['python']}, NumPy {lib['numpy']}, pandas {lib['pandas']}, scikit-learn "
         f"{lib['scikit-learn']}, SciPy, Matplotlib and boto3. The scoring file (rba/scoring.py) is plain Python and is the same file in "
         "the experiments and on the web servers, so offline and live scores match. Main modules: fetch_real, "
         "generate_data, preprocess, engine (replays logins in time order: score first, learn after), experiments, plots "
-        "and pipeline; webapp/server.py is the live service; infra/ holds the CloudFormation template, the "
+        "and pipeline; webapp/server.py is the live service and webapp/accounts.py the accounts of the demo site; infra/ holds the CloudFormation template, the "
         f"script that creates and deletes the stack, and the scaling test. Code: {REPO_URL}."))
 
     # ---- VI. Experimental setup ----
     set_text(P_("[Describe the execution environment"), (
         f"All experiments ran on 17 December 2026 on EC2 {itype} instances in {region} (public data: {cloud['instance_id']}; generated "
-        f"data: {G['environment']['cloud']['instance_id']}), reading from and writing to S3. Every login with a correct password is a test case. Metrics "
+        f"data: {G['environment']['cloud'].get('instance_id', 'local run')}), reading from and writing to S3. Every login with a correct password is a test case. "
+        "The replay applies the model, the hard rules and the lockout in time order, like the live service, using the dataset time as the "
+        "server clock. Metrics "
         "are the detection rate (share of takeovers challenged or blocked), the false-challenge rate (share of "
         "legitimate logins challenged, which measures user effort), F1 and the area under the ROC curve (AUC). For the small number of "
-        "public takeovers we add 95% Wilson intervals and an exact McNemar test. Settings: α = 1, "
-        "terms clipped to [−3, 6], L2 = 1, one-hour windows, 900 km/h travel limit; they were set on the generated data and not "
+        f"public takeovers we add 95% Wilson intervals and an exact McNemar test. Settings: α = {sc_cfg['alpha']:g}, "
+        f"terms clipped to [{sc_cfg['term_clip'][0]:g}, {sc_cfg['term_clip'][1]:g}], L2 = {G['model']['l2']:g}, one-hour windows, {ctx_cfg['impossible_travel_kmh']:.0f} km/h travel limit; they were set on the generated data and not "
         f"changed for the public data. The test periods hold {n_v['legit']:,} legitimate logins and {n_v['ato']} takeovers (public) and {n_g['legit']:,} and "
-        f"{n_g['ato']} (generated). The seed is 42; the generated experiment is repeated with {len(seeds['seeds'])} seeds. A second run of the generated experiment "
-        "in another AWS account (t3.medium, us-east-1) gave identical detection results."))
+        f"{n_g['ato']} (generated). The seed is {cfg['seed']}; the generated experiment is repeated with {n_seeds} seeds ({', '.join(str(x) for x in seeds['seeds'])}). "
+        "The public data has no coordinates, so the impossible-travel rule cannot fire there."))
 
     # ---- VII. Results ----
+    sg = lambda p: "significant" if p < 0.05 else "not significant"  # noqa: E731
+    lab_like, cap_like = P_("TABLE III"), P_("Comparison of Baseline")
     body_like = set_text(P_("[Report genuine results"), (
-        f"Table III and Fig. 2 compare the methods. *Public data:* the proposed model caught {vp['TP']} of {n_v['ato']} takeovers "
-        f"(95% interval {ci('proposed')}) and the baseline {vb['TP']} ({ci('baseline')}), while the model challenged slightly more legitimate logins "
-        f"({pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}%). One extra catch is not a "
-        f"significant difference (McNemar p = {U['mcnemar_exact_p']:.2f}): the methods are tied. The low-friction setting is not usable here; it "
-        f"caught only {vl['TP']}. *Generated data:* the model caught {gp['TP']} of {n_g['ato']} takeovers against {gb['TP']}, with "
-        f"{pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}% false challenges. In this single run the gain could be chance "
-        f"(p = {s42['mcnemar_exact_p']:.2f}), but over all five seeds the model alone caught {s5['only_proposed_caught']} takeovers and the baseline alone {s5['only_baseline_caught']} "
-        "(p < 0.001; several takeovers can hit the same user, so this p-value is optimistic). Time is the total scoring time, plus training for "
-        "the model; cost is that time at the EC2 price."))
+        f"Table III and Fig. 2 compare the policies. *Generated data:* the deployed policy (model plus rules) caught {gp['TP']} of {n_g['ato']} takeovers "
+        f"({pct(gp['detection_rate'])}%) against {gb['TP']} for the baseline, but challenged {pct(gp['false_challenge_rate'], 2)}% of legitimate logins against "
+        f"{pct(gb['false_challenge_rate'], 2)}%, {ratio:.1f} times as many ({gp['FP']:,} against {gb['FP']:,} logins). In this run the extra catches are "
+        f"{sg(s42['mcnemar_exact_p'])} (McNemar p {pval(s42['mcnemar_exact_p'])}); pooled over {n_seeds} seeds the policy alone caught {s5['only_proposed_caught']} takeovers and the "
+        f"baseline alone {s5['only_baseline_caught']} (p {pval(s5['mcnemar_exact_p'])}). Several takeovers can hit the same user, so these p-values are optimistic. "
+        f"*Public data:* the deployed policy caught {vp['TP']} of {n_v['ato']} takeovers (95% interval {ci('proposed')}) and the baseline {vb['TP']} ({ci('baseline')}), and "
+        f"challenged {pct(vp['false_challenge_rate'])}% of legitimate logins against {pct(vb['false_challenge_rate'])}%; the difference in catches is "
+        f"{sg(U['mcnemar_exact_p'])} (McNemar p {pval(U['mcnemar_exact_p'])}). The low-friction setting (the τ_s that maximises validation F1) caught {vl['TP']} of "
+        f"{n_v['ato']} public and {gl['TP']} of {n_g['ato']} generated takeovers, with {pct(vl['false_challenge_rate'], 2)}% and {pct(gl['false_challenge_rate'], 2)}% false challenges. "
+        "Time is the total scoring time, plus training for the model; cost is that time at the EC2 price."))
 
-    def row(name, m, v, proposed):
-        t = m["engine"]["score_time_s"] + m["timing"]["train_s"] if proposed else m["engine"]["baseline_time_s"]
-        return [name, pct(v["detection_rate"]), pct(v["false_challenge_rate"], 2), f"{v['f1']:.3f}", f"{t:.2f}", f"{1e4 * hour * t / 3600:.1f}"]
+    def timing(m):
+        return m["engine"]["score_time_s"] + m["timing"]["train_s"]
+
+    def row(name, m, v, kind):
+        t = {"base": m["engine"]["baseline_time_s"], "model": timing(m)}.get(kind)
+        tt, cc = ("–", "–") if t is None else (f"{t:.2f}", f"{1e4 * hour * t / 3600:.1f}")
+        return [name, pct(v["detection_rate"]), pct(v["false_challenge_rate"], 2), num(v["f1"]), tt, cc]
 
     def diff(name, b, p):
         return [name, f"{100 * (p['detection_rate'] - b['detection_rate']):+.1f}",
@@ -522,73 +732,218 @@ def build(results, out_path):
     g = T[4]._tbl.tblGrid
     if len(g.gridCol_lst) < 6:
         g.append(deepcopy(g.gridCol_lst[-1]))
-    fill_table(T[4], [
-        row("Public: baseline", V, vb, False), row("Public: proposed", V, vp, True),
-        row("Public: low-friction", V, vl, True), diff("Public: difference (points)", vb, vp),
-        row("Generated: baseline", G, gb, False), row("Generated: proposed", G, gp, True),
-        row("Generated: low-friction", G, gl, True), diff("Generated: difference (points)", gb, gp)],
-        header=["Approach", "Detect. (%)", "False ch. (%)", "F1", "Time (s)", "Cost (10⁻⁴ $)"])
+
+    def block(prefix, m, b, st, p, l, mo, ro):
+        return [row(f"{prefix}: baseline", m, b, "base"), row(f"{prefix}: baseline, strict", m, st, "base"),
+                row(f"{prefix}: model + rules (deployed)", m, p, "model"), row(f"{prefix}: low-friction", m, l, "model"),
+                row(f"{prefix}: model only", m, mo, None), row(f"{prefix}: rules only", m, ro, None),
+                diff(f"{prefix}: deployed − baseline (points)", b, p)]
+    fill_table(T[4], block("Public", V, vb, vst, vp, vl, vm, vr) + block("Generated", G, gb, gst, gp, gl, gm, gr),
+               header=["Approach", "Detect. (%)", "False ch. (%)", "F1", "Time (s)", "Cost (10⁻⁴ $)"])
     set_table_width(T[4], 3.4, [1.5, 0.85, 0.8, 0.8, 0.7, 0.85])
-    for c in (c for row in T[4].rows for c in row.cells):
+    for c in (c for row_ in T[4].rows for c in row_.cells):
         for x in c.paragraphs[0].runs:
             x.font.size = Pt(8)
 
     figs = os.path.join(results, "figures")
-    picture_in_cell(T[5].rows[0].cells[0], os.path.join(figs, "fig_two_datasets.png"), 3.2)
+    fig_path = lambda name: resolve(results, os.path.join("figures", name))  # noqa: E731
+    picture_in_cell(T[5].rows[0].cells[0], fig_path("fig_two_datasets.png"), 3.2)
     fig2 = P_("Fig. 2.")
     set_text(fig2, "Share of takeovers caught (with 95% intervals; higher is better) and of legitimate logins challenged (lower is "
-                   "better; note the different scales), for both datasets.", keep=1)
-    pic = picture_par(fig2, os.path.join(results, "real_data", "figures", "fig_roc.png"), 3.1)
+                   "better; note the different scales), for the baseline and the deployed policy (model + rules) on both datasets.", keep=1)
+    pic = picture_par(fig2, resolve(results, os.path.join("real_data", "figures", "fig_roc.png")), 3.1)
     cap = caption_after(pic, fig2, "Fig. 3.", "Public data: detection rate against false-challenge rate (ROC curves). "
                         "Dots mark the baseline and our operating point.")
+
+    tno = [4]  # next table number (Table III is the template's)
+    fmt8 = lambda t: [setattr(x.font, "size", Pt(8)) for r_ in t.rows for c in r_.cells for x in c.paragraphs[0].runs]  # noqa: E731
+
+    def numbered_table(after, title, header, rows, widths):
+        label = para_after(after, f"TABLE {roman(tno[0])}", like=lab_like)
+        tno[0] += 1
+        cp = para_after(label, title, like=cap_like)
+        t = table_after(cp, T[4], header, rows)
+        set_table_width(t, 3.4, widths)
+        fmt8(t)
+        for x in label.runs + cp.runs:
+            x.font.size = Pt(8)
+        for x in cp.runs:
+            x.font.small_caps = True
+        spacer = para_after(cp)
+        t._tbl.addnext(spacer._p)
+        return spacer, roman(tno[0] - 1)
+
+    # --- counts, intervals, blocks
+    def wilson(k, n, z=1.96):
+        p_ = k / n
+        d = 1 + z * z / n
+        c = (p_ + z * z / (2 * n)) / d
+        h = z * math.sqrt(p_ * (1 - p_) / n + z * z / (4 * n * n)) / d
+        return c - h, c + h
+
+    def nblock(x, n):
+        if x is None:
+            return "n/a"
+        return f"fewer than {math.ceil(5e-5 * n)}" if x == 0 else f"about {x}"
+
+    def counts_row(label, m, key):
+        v, n = m["main"][key], m["test_counts"]
+        lo, hi = wilson(v["TP"], n["ato"]) if v["TP"] is not None else (None, None)
+        ba, bl = blocked(m, key)
+        has_block = key not in (BASE, STRICT)
+        return [label, f"{cnt(v['TP'])}/{n['ato']} ({pct(lo, 0)}–{pct(hi, 0)}%)", f"{cnt(v['FP'])} ({pct(v['false_challenge_rate'], 2)}%)",
+                f"{ba} / {('<' + str(math.ceil(5e-5 * n['legit']))) if bl == 0 else bl}" if has_block and ba is not None else "–"]
+    rows_counts = [counts_row(f"{pre}: {nm}", m, key) for pre, m in (("Public", V), ("Generated", G))
+                   for nm, key in (("baseline", BASE), ("model + rules", PROP), ("model only", MO), ("rules only", RO))]
+    nb = nblock
     txt = para_after(cap, (
-        f"Table IV shows the parts of the score. The learned model ranks logins slightly better than the behaviour terms "
-        f"alone on both datasets. Without the sign rule the AUC is higher on the public data ({vA[UNC]['auc']:.3f} against {vA[PROP]['auc']:.3f}), but "
-        f"that model learns, for example, that more failed passwords mean less risk (weight {guw['failed_attempts']:.2f} on the generated data). An attacker could "
-        "use this, so we keep the monotone model and accept the lower AUC."), like=body_like)
-    tl = para_after(txt, "TABLE IV", like=P_("TABLE III"))
-    tl2 = para_after(tl, "Parts of the Proposed Score (Test Period)", like=P_("Comparison of Baseline"))
+        f"Table {roman(tno[0])} gives the counts behind these rates, with 95% Wilson intervals, and the number of logins blocked outright. A block is the costliest "
+        f"mistake for an honest user, so it is counted on its own. On the generated data the deployed policy blocked {gbl_p[0]} of {n_g['ato']} takeovers "
+        f"({pct(gp['block_rate_ato'], 0)}%) and {nb(gbl_p[1], n_g['legit'])} of {n_g['legit']:,} legitimate logins (from the rounded block rate); "
+        f"on the public data it blocked {vbl_p[0]} of {n_v['ato']} takeovers and {nb(vbl_p[1], n_v['legit'])} of {n_v['legit']:,} legitimate logins. "
+        "Takeovers that score below τ_b are not blocked but still get an MFA request, so the block threshold does not change the detection rate. "
+        "The baseline has no block tier."), like=body_like)
+    spacer, t_counts = numbered_table(txt, "Counts, Intervals and Blocks (Test Period)",
+                                      ["Policy", "Takeovers caught", "Legit. challenged", "Blocked: takeovers / legit."], rows_counts, [1.2, 1.0, 0.8, 0.8])
+
+    # --- per rule
+    def rrow(label, name):
+        out = [label]
+        for m in (G, V):
+            r = m["rules_ablation"].get(name)
+            out += ["n/a", "n/a"] if r is None else [f"{r['TP']} ({pct(r['detection_rate'], 0)}%)", f"{r['FP']:,} ({pct(r['false_challenge_rate'], 2)}%)"]
+        return out
+
+    def mrow(label, key):
+        out = [label]
+        for m in (G, V):
+            r = m["main"][key]
+            out += [f"{cnt(r['TP'])} ({pct(r['detection_rate'], 0)}%)", f"{cnt(r['FP'])} ({pct(r['false_challenge_rate'], 2)}%)"]
+        return out
+    rule_names = [("new_user", "New user"), ("new_country", "New country"), ("new_device", "New device"),
+                  ("impossible_travel", "Impossible travel"), ("locked", "Lockout")]
+    rule_names = [(k, n) for k, n in rule_names if k in ra or k in V["rules_ablation"]]
+    rows_rules = [rrow(n, k) for k, n in rule_names] + [rrow("All rules + lockout", "all rules + lockout"),
+                                                         mrow("Model only", MO), mrow("Model + rules (deployed)", PROP)]
+    others = [k for k in ra if "+" in k and "impossible" not in k and k != "all rules + lockout"]  # every rule but travel
+    extra_ip = ra["all rules + lockout"]["TP"] - ra[max(others, key=len)]["TP"] if others else None
+    dev = ra.get("new_device")
+    dev_txt = "" if dev is None else (
+        f" The new-device rule caught {dev['TP']} takeovers for {dev['FP']} false challenges (precision {pct(dev['precision'], 0)}%); "
+        f"it is aimed at targeted attackers who copy the victim's country but not the device.")
+    gm_vs = (gp["TP"] - gm["TP"], gp["FP"] - gm["FP"])
+    cause_dev = f"{gc['new_device']:,} by a new device, " if "new_device" in gc else ""
+    txt = para_after(spacer, (
+        f"*What the rules do.* Table {roman(tno[0])} runs every rule alone. On the generated data the rules and the lockout without the model caught {gr['TP']} of "
+        f"{n_g['ato']} takeovers ({pct(gr['detection_rate'], 0)}%) with {pct(gr['false_challenge_rate'], 2)}% false challenges. The new-country rule is an efficient one: it caught "
+        f"{ra['new_country']['TP']} takeovers for {ra['new_country']['FP']} false challenges (precision {pct(ra['new_country']['precision'], 0)}%).{dev_txt} The impossible-travel rule caught "
+        f"{ra['impossible_travel']['TP']} for {ra['impossible_travel']['FP']} false challenges (precision {pct(ra['impossible_travel']['precision'], 0)}%) and adds "
+        f"{'only ' + str(extra_ip) + ' takeovers' if extra_ip is not None else 'few takeovers'} to the other rules, "
+        "because honest users who travel or use a VPN look like impossible travellers while most attackers already come from a new country. "
+        f"Next to the model, the rules add {gm_vs[0]} caught takeovers ({gm['TP']} to {gp['TP']}) and {gm_vs[1]} false challenges ({gm['FP']:,} to {gp['FP']:,}). Of the "
+        f"{gc['count']:,} false challenges of the deployed policy, {gc['impossible_travel']:,} were caused by impossible travel, {gc['new_country']:,} by a new country, "
+        f"{cause_dev}"
+        f"and {gc['model_only']:,} by the model alone (a login can have several causes), against {gcb['count']:,} false challenges of the baseline, {gcb['new_country']:,} of them "
+        f"from a new country. On the validation period the rules had raised detection from {pct(G['rules_validation']['model_only_detection'])}% to "
+        f"{pct(G['rules_validation']['model_plus_rules_detection'])}% and false challenges from {pct(G['rules_validation']['model_only_fcr'], 2)}% to "
+        f"{pct(G['rules_validation']['model_plus_rules_fcr'], 2)}%, so the trade was known before testing. "
+        f"On the generated data the new-user rule and the lockout never fired (new user: {rs['rule_new_user']['takeovers'] + rs['rule_new_user']['legit']} logins, "
+        f"lockout: {rs['locked']['takeovers'] + rs['locked']['legit']} logins): every test user has a history and no generated user makes {lock['failures']} wrong "
+        f"passwords in an hour. On the public data both fire: the new-user rule challenged {vrs['rule_new_user']['takeovers']} takeovers and "
+        f"{vrs['rule_new_user']['legit']:,} legitimate first logins (the baseline challenges first logins too), and the lockout stopped "
+        f"{vrs['locked']['legit']} legitimate and {vrs['locked']['takeovers']} takeover logins. Both rules are also checked by the automated tests in tests/ and by the live demo."),
+        like=body_like)
+    spacer, t_rules = numbered_table(txt, "Each Rule on Its Own (Test Period)",
+                                     ["Rule", "Gen.: caught", "Gen.: false ch.", "Public: caught", "Public: false ch."], rows_rules, [1.1, 0.7, 0.8, 0.7, 0.8])
+
+    # --- parts of the score
+    unc_higher = vA[UNC]["auc"] > vA[MODEL]["auc"]
+    mod_better = all(A[MODEL]["auc"] > A["UBA + context (unsupervised)"]["auc"] for A in (vA, gA))
+    txt = para_after(spacer, (
+        f"Table {roman(tno[0])} shows the parts of the score by their AUC, which does not depend on a threshold. The learned model ranks logins "
+        f"{'slightly better' if mod_better else 'about as well'} than the behaviour terms alone. Without the sign rule the AUC is "
+        f"{'higher' if unc_higher else 'not higher'} on the public data ({vA[UNC]['auc']:.3f} against {vA[MODEL]['auc']:.3f}), but "
+        f"that model learns, for example, that more failed passwords mean {'less' if guw['failed_attempts'] < 0 else 'more'} risk (weight {guw['failed_attempts']:.2f} on the generated data). "
+        "An attacker could use this, so we keep the monotone model. Adding the rules lowers the AUC "
+        f"({gA[MODEL]['auc']:.3f} to {gp['auc']:.3f} generated, {vA[MODEL]['auc']:.3f} to {vp['auc']:.3f} public) because a login flagged by a rule is ranked above every "
+        f"other login, whatever the model says; the AUC is not the measure of the deployed policy, the counts in Tables III to {t_rules} are."), like=body_like)
     names = {"UBA only (unsupervised)": "Behaviour terms only", "UBA + context (unsupervised)": "Behaviour + context",
-             UNC: "Learned, no sign rule", PROP: "Learned, monotone (ours)"}
-    t_abl = table_after(tl2, T[4], ["Variant", "AUC, public", "AUC, generated"],
-                        [[names[k], f"{vA[k]['auc']:.3f}", f"{gA[k]['auc']:.3f}"] for k in gA])
-    set_table_width(t_abl, 3.4, [1.8, 0.9, 1.1])
-    for x in tl.runs + tl2.runs:
-        x.font.size = Pt(8)
-    for x in tl2.runs:
-        x.font.small_caps = True
-    note = para_after(tl2)
-    t_abl._tbl.addnext(note._p)
+             UNC: "Learned, no sign rule", MODEL: "Learned, monotone (model only)"}
+    rows_parts = [[names[k], num(vA[k]["auc"]), num(gA[k]["auc"])] for k in gA] + [["Model + rules (deployed)", num(vp["auc"]), num(gp["auc"])]]
+    spacer, t_parts = numbered_table(txt, "Parts of the Proposed Score (Test Period)", ["Variant", "AUC, public", "AUC, generated"], rows_parts, [1.8, 0.9, 1.1])
+
+    # --- by attack
     at = G["by_attack"]
-    txt2 = para_after(note, (
-        f"Fig. 4 splits the generated takeovers by attack type. Targeted attacks, which copy the victim's country and device, are the hardest: "
-        f"the model caught {pct(at['targeted']['proposed'], 0)}% and the baseline {pct(at['targeted']['baseline'], 0)}% of {at['targeted']['n']}. The model's block tier stopped "
-        f"{pct(gA[PROP]['block_rate_ato'], 0)}% of the generated takeovers outright, but only {pct(vA[PROP]['block_rate_ato'], 0)}% of the public ones."), like=body_like)
-    pic = picture_par(txt2, os.path.join(figs, "fig_by_attack.png"), 3.1)
-    caption_after(pic, fig2, "Fig. 4.", "Generated data: share of takeovers caught per attack type (n = takeovers in the test period).")
+    atk = lambda k: {"stuffing": "Credential stuffing", "phishing": "Phishing", "targeted": "Targeted"}.get(k, k.capitalize())  # noqa: E731
+    rows_at = [[f"{atk(k)} ({v['n']})", pct(v["baseline"], 0), pct(v["proposed"], 0), pct(v["proposed_model_only"], 0), pct(v["rules_only"], 0)]
+               for k, v in at.items()]
+    txt2 = para_after(spacer, (
+        f"Fig. 4 and Table {roman(tno[0])} split the generated takeovers by attack type. Targeted attacks, which come from the victim's own country at the victim's usual hours, are the hardest: "
+        f"the deployed policy caught {pct(at['targeted']['proposed'], 0)}%, the model alone {pct(at['targeted']['proposed_model_only'], 0)}%, the rules alone "
+        f"{pct(at['targeted']['rules_only'], 0)}% and the baseline {pct(at['targeted']['baseline'], 0)}% of {at['targeted']['n']}. The block tier stopped "
+        f"{pct(gp['block_rate_ato'], 0)}% of the generated takeovers outright, but only {pct(vp['block_rate_ato'], 0)}% of the public ones."), like=body_like)
+    pic = picture_par(txt2, fig_path("fig_by_attack.png"), 3.1)
+    cap4 = caption_after(pic, fig2, "Fig. 4.", "Generated data: share of takeovers caught per attack type (n = takeovers in the test period).")
+    spacer, t_attack = numbered_table(cap4, "Takeovers Caught per Attack Type, Generated Data (%)",
+                                      ["Attack (n)", "Baseline", "Model + rules", "Model only", "Rules only"], rows_at, [1.3, 0.55, 0.65, 0.55, 0.55])
+
+    # --- seeds
+    def fc(d, f):
+        return f"{pct(d, 1)} / {pct(f, 2)}"
+    rows_seed = []
+    for r in seed_runs:
+        sr = R["sig"]["runs"][f"seed-{r['seed']}"]
+        rows_seed.append([f"{r['seed']} ({r['test_ato']})", fc(r["baseline_detection"], r["baseline_fcr"]), fc(r["proposed_detection"], r["proposed_fcr"]),
+                          fc(r["modelonly_detection"], r["modelonly_fcr"]), fc(r["rulesonly_detection"], r["rulesonly_fcr"]),
+                          f"{pval(sr['mcnemar_exact_p']).replace('= ', '')} (+{sr['takeovers_only_proposed_caught']}/−{sr['takeovers_only_baseline_caught']})"])
+    ms = lambda k: f"{pct(agg[k + '_detection']['mean'], 1)} ± {pct(agg[k + '_detection']['std'], 1)} / {pct(agg[k + '_fcr']['mean'], 2)}"  # noqa: E731
+    rows_seed.append(["Mean ± std", ms("baseline"), ms("proposed"), ms("modelonly"), ms("rulesonly"), ""])
+    rows_seed.append([f"All {n_seeds} pooled ({s5['takeovers']})", "", "", "", "",
+                      f"{pval(s5['mcnemar_exact_p']).replace('= ', '')} (+{s5['only_proposed_caught']}/−{s5['only_baseline_caught']})"])
+    wins = sum(1 for r in seed_runs if r["proposed_detection"] > r["baseline_detection"])
+    more_fc = sum(1 for r in seed_runs if r["proposed_fcr"] > r["baseline_fcr"])
+    txt = para_after(spacer, (
+        f"Table {roman(tno[0])} repeats the generated experiment with {n_seeds} seeds. The deployed policy caught more takeovers than the baseline in {wins} of {n_seeds} seeds "
+        f"({pct(agg['proposed_detection']['mean'])} ± {pct(agg['proposed_detection']['std'])}% against {pct(agg['baseline_detection']['mean'])} ± {pct(agg['baseline_detection']['std'])}%) and "
+        f"challenged more legitimate logins in {more_fc} of {n_seeds} ({pct(agg['proposed_fcr']['mean'], 2)} ± {pct(agg['proposed_fcr']['std'], 2)}% against "
+        f"{pct(agg['baseline_fcr']['mean'], 2)} ± {pct(agg['baseline_fcr']['std'], 2)}%). Each cell shows detection / false-challenge rate in %; the last column is the McNemar p-value "
+        "with the takeovers caught only by the deployed policy (+) and only by the baseline (−); the last row pools all seeds."), like=body_like)
+    spacer, t_seeds = numbered_table(txt, f"{n_seeds} Generated Datasets: Detection / False Challenges (%)",
+                                     ["Seed (takeovers)", "Baseline", "Model + rules", "Model only", "Rules only", "McNemar p (+/−)"], rows_seed,
+                                     [0.75, 0.55, 0.6, 0.55, 0.55, 0.65])
+    team_no = roman(tno[0])
 
     # ---- B. Cloud performance ----
-    s0, s1 = G["scaling"][0], G["scaling"][-1]
+    scaling = G.get("scaling")
+    if not scaling:
+        warn("metrics.json has no 'scaling'; using the one of results/metrics.json")
+        scaling = json.load(open(os.path.join(ALT_RESULTS, "metrics.json")))["scaling"]
+    s0, s1 = scaling[0], scaling[-1]
     last = lv[-1]
+    measured = datetime.datetime.fromisoformat(R["api"]["measured"].replace("Z", "+00:00")).strftime("%-d %B %Y at %H:%M UTC")
     p = set_text(P_("[Report cloud-specific measurements"), (
         f"*Batch.* The worker downloaded the public file, checked it, counted it twice and cut the sample in {F['seconds'] / 60:.0f} minutes. The public experiment "
-        f"then took {R['pub_log']['total_seconds']:.0f} s and the generated one, with five seeds, {R['gen_log']['total_seconds']:.0f} s. Scoring one login takes "
+        f"then took {R['pub_log']['total_seconds']:.0f} s and the generated one, with {n_seeds} seeds, {R['gen_log']['total_seconds']:.0f} s. Scoring one login takes "
         f"{V['engine']['mean_score_latency_us']:.0f} µs, against {V['engine']['mean_baseline_latency_us']:.0f} µs for the rules. Fig. 5 shows that time grows about linearly: "
         f"{s0['events']:,} logins took {s0['seconds']:.1f} s and {s1['events']:,} took {s1['seconds']:.1f} s."))
-    pic = picture_par(p, os.path.join(figs, "fig_scaling.png"), 3.1)
+    pic = picture_par(p, fig_path("fig_scaling.png"), 3.1)
     cap = caption_after(pic, fig2, "Fig. 5.", "Batch time on the EC2 worker for growing numbers of logins (labels: logins per second).")
     p = para_after(cap, (
-        f"*Live service.* We sent {sum(r['requests'] for r in lv):,} test logins from outside AWS, with {sum(r['errors'] for r in lv) or 'no'} errors. The median answer took "
+        f"*Live service.* We sent {sum(r['requests'] for r in lv):,} test logins from outside AWS through CloudFront over HTTPS (the path real users take), with {sum(r['errors'] for r in lv) or 'no'} errors. The median answer took "
         f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 6); about {last['server_p50_ms']:.0f} ms of that is "
-        "spent in the server, the rest is mostly the internet path."), like=body_like)
-    pic = picture_par(p, os.path.join(figs, "fig_api_latency.png"), 3.1)
+        "spent in the server, the rest is the internet path and a new HTTPS connection per request. Sent directly to the load balancer over HTTP from the same "
+        "home connection, about one connection in four was dropped and retried after seconds, while CloudFront's own connections to the load balancer were "
+        "steady and the load balancer counted no rejected connections, so we report the CloudFront path." + (
+            f" These two tests ran on {measured}, before the hard rules, the lockout and the demo site were added to the service, and we did not repeat them; "
+            "the rules add only a few comparisons per request, but this is not measured." if LOAD_TEST_BEFORE_RULES else "")), like=body_like)
+    pic = picture_par(p, fig_path("fig_api_latency.png"), 3.1)
     cap = caption_after(pic, fig2, "Fig. 6.", "Response time of the live service for 1 to 20 clients at the same time (median and 95th percentile).")
     p = para_after(cap, (
         f"*Scaling.* We then sent logins without pause for {sc['minutes']:.0f} minutes with {sc['clients']} clients, about {sc['total']['ok'] / sc['minutes'] / 1000:.1f} thousand per minute. The Auto Scaling "
         f"group started with two servers, reacted to the alarm on requests per server, and had four in service after {up / 60:.1f} minutes "
         f"(Fig. 7). All {sc['total']['ok']:,} logins were answered, with {sc['total']['errors'] or 'no'} errors. After the load stopped the group returned to two "
         "servers by itself. The delay comes from the alarm, which needs several minutes of high load, so a short burst must be handled by the running servers."), like=body_like)
-    pic = picture_par(p, os.path.join(figs, "fig_autoscaling.png"), 3.1)
+    pic = picture_par(p, fig_path("fig_autoscaling.png"), 3.1)
     cap = caption_after(pic, fig2, "Fig. 7.", "Auto Scaling test: logins per minute (top) and number of web servers (bottom).")
     para_after(cap, (
         "*Monitoring.* The dashboard shows decisions, servers, requests, response time and CPU. During the test the alarm for "
@@ -596,45 +951,80 @@ def build(results, out_path):
 
     # ---- C. Discussion ----
     kn, fl = U["known_user"], U["first_login"]
+    all_first = fl["baseline"]["fcr"] == 1.0 and fl["proposed"]["fcr"] == 1.0
     p = set_text(P_("[Interpret the results"), (
         "*Why the two datasets differ.* Behaviour analytics needs behaviour to learn from, but history is not the only reason. In the generated data a user has on average "
-        f"{GD['rows'] / GD['users']:.0f} logins, so an unusual network stands out. In the public data half of the users have at most two successful logins in "
-        f"a year. {100 * fl['baseline']['legit'] / n_v['legit']:.0f}% of the legitimate test logins are the first one of their account in the data, and both methods challenge all of them. "
-        f"Even for users with a history the methods stay close ({kn['proposed']['caught']} against {kn['baseline']['caught']} of {kn['baseline']['takeovers']} takeovers, "
-        f"{pct(kn['proposed']['fcr'], 0)}% against {pct(kn['baseline']['fcr'], 0)}% false challenges)."))
+        f"{GD['rows'] / GD['users']:.0f} logins, so an unusual network stands out. In the public data half of the users have at most {F['full']['successful_logins_per_user']['0.5']:.0f} successful logins in "
+        f"a year. {first_pct:.0f}% of the legitimate test logins are the first one of their account in the data"
+        f"{', and both methods challenge all of them' if all_first else ''}. "
+        f"For users with a history the deployed policy caught {kn['proposed']['caught']} against {kn['baseline']['caught']} of {kn['baseline']['takeovers']} takeovers "
+        f"for the baseline, with {pct(kn['proposed']['fcr'], 1)}% against {pct(kn['baseline']['fcr'], 1)}% false challenges."))
+    no_dev_pub = vw["browser"] == 0 and vw["os"] == 0
     p = para_after(p, (
         f"*What the model uses.* On both datasets the IP address (weight {vw['ip']:.2f} public, {gw['ip']:.2f} generated) and the network "
-        f"({vw['asn']:.2f}, {gw['asn']:.2f}) matter most. Browser and OS help only on the generated data; on the public data their weights are "
-        "zero. This suggests that our generator makes attackers' devices easier to recognise than they are in practice, so the public result should "
-        "be trusted more."))
+        f"({vw['asn']:.2f}, {gw['asn']:.2f}) matter most. Browser and OS weigh {gw['browser']:.2f} and {gw['os']:.2f} on the generated data and "
+        f"{vw['browser']:.2f} and {vw['os']:.2f} on the public data."
+        + (" This suggests that our generator makes attackers' devices easier to recognise than they are in practice, so the public result should "
+           "be trusted more." if no_dev_pub else "")), like=p)
     p = para_after(p, (
-        f"*What the score adds.* A rule has one fixed working point; a score can be moved. Read from the test curve in Fig. 3, the model would catch about "
-        f"{100 * near:.0f}% of the public takeovers while challenging only about 6% of legitimate logins. We did not choose this point in advance, so it is a hint for "
-        "future work and not a result. The score also adds a block tier and shows its reasons."))
+        f"*What the score adds.* A rule has one fixed working point; a score can be moved. Read from the test curve in Fig. 3, the policy would catch about "
+        f"{100 * near:.0f}% of the public takeovers while challenging only about {100 * near_fpr:.0f}% of legitimate logins. We did not choose this point in advance, so it is a hint for "
+        "future work and not a result. The score also adds a block tier and shows its reasons."), like=p)
+    p = para_after(p, (
+        f"*Trade-offs.* Across {n_seeds} generated datasets the deployed policy caught {pct(agg['proposed_detection']['mean'])} ± {pct(agg['proposed_detection']['std'])}% against "
+        f"{pct(agg['baseline_detection']['mean'])} ± {pct(agg['baseline_detection']['std'])}%, and in {base_better} of them the baseline caught more. It challenged "
+        f"{agg['proposed_fcr']['mean'] / agg['baseline_fcr']['mean']:.1f} times as many legitimate logins ({pct(agg['proposed_fcr']['mean'], 2)}% against {pct(agg['baseline_fcr']['mean'], 2)}%). "
+        f"The model alone, with the same challenge budget as the baseline, caught {pct(agg['modelonly_detection']['mean'])} ± {pct(agg['modelonly_detection']['std'])}% at "
+        f"{pct(agg['modelonly_fcr']['mean'], 2)}%, and the rules alone {pct(agg['rulesonly_detection']['mean'])}% at {pct(agg['rulesonly_fcr']['mean'], 2)}%. "
+        "Its computing cost is negligible in all cases; the network parts of the architecture cost far more than the scoring."), like=p)
     para_after(p, (
-        f"*Trade-offs.* Across {len(seeds['seeds'])} generated datasets the model caught {pct(agg['proposed_detection']['mean'])} ± {pct(agg['proposed_detection']['std'])}% against "
-        f"{pct(agg['baseline_detection']['mean'])} ± {pct(agg['baseline_detection']['std'])}%, and in one of them the baseline was better. The model usually costs a few more false challenges. "
-        "Its computing cost is negligible in both cases; the network parts of the architecture cost far more than the scoring."))
+        f"*Honest reading.* On the generated data the deployed policy is not a free improvement. It catches {gp['TP']} takeovers in the main run against {gb['TP']} for the baseline "
+        f"({sg(s42['mcnemar_exact_p'])} alone, {sg(s5['mcnemar_exact_p'])} when {n_seeds} seeds are pooled) and pays with {ratio:.1f} times the false challenges "
+        f"({pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}%). "
+        + (f"The largest single cause is the impossible-travel rule ({gc['impossible_travel']:,} of {gc['count']:,} false challenges), which adds "
+           f"{'only ' + str(extra_ip) if extra_ip is not None else 'few'} catches to the other rules. "
+           if CLAIMS['travel_main_cause'] else "")
+        + f"The model alone, with the same challenge budget as the baseline, gives {gm['TP']} takeovers at {pct(gm['false_challenge_rate'], 2)}% false challenges, "
+          f"against the baseline's {gb['TP']} at {pct(gb['false_challenge_rate'], 2)}%. The rules are there for guarantees that a replay cannot show: a new account is always "
+          "challenged and a password-guessing attack is stopped by the lockout; on the generated data these two never fire, on the public data they fire but mostly on legitimate logins. "
+          f"On the public data the deployed policy and the baseline are {'not ' if U['mcnemar_exact_p'] >= 0.05 else ''}"
+          f"significantly different ({vp['TP']} against {vb['TP']} of {n_v['ato']}, McNemar p {pval(U['mcnemar_exact_p'])}); "
+          "the public data has no coordinates, so impossible travel cannot be tested there."), like=p)
 
     # ---- VIII. Limitations ----
-    set_text(P_("[State the current limitations"), (
-        "(i) Neither dataset is a raw log of real logins: the public one is synthesized from real logins by its authors, the other is "
+    lim = set_text(P_("[State the current limitations"), (
+        "*Data and evaluation.* (i) Neither dataset is a raw log of real logins: the public one is synthesized from real logins by its authors, the other is "
         f"ours. (ii) The public test period has only {n_v['ato']} takeovers, so the intervals are wide. (iii) We use a sample of users, so signals that "
-        "count accounts per IP are weaker than in the full data. (iv) The live demo uses the model and made-up users of the generated data. (v) We "
-        "assume that an honest user always passes MFA and an attacker never does. (vi) The service uses HTTP, has no caller "
-        "authentication, and has one NAT gateway, so one zone failure would cut outgoing internet access. (vii) The account type does not allow console "
-        "sign-in for the member users. Future work: choose a lower challenge budget in advance and test it on new data, treat first logins "
-        "separately, add HTTPS with a domain, and connect the service to an identity provider."))
-    set_text(P_("[Summarise the problem"), (
-        "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context and asks for MFA only when "
-        "needed. It runs in its own network across two Availability Zones, is created from one template, and "
-        f"scaled from two to four servers while answering {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. On generated data with long user histories it caught "
-        f"{pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for static rules, with slightly more false challenges. On public data, where most users "
-        f"log in only a few times, the methods are tied ({vp['TP']} against {vb['TP']} of {n_v['ato']}). Simple rules are therefore a strong "
-        "reference. What the score adds is a challenge level that can be tuned, a block tier and a reason for each decision."))
+        "count accounts per IP are weaker than in the full data. (iv) The original demo page uses made-up users of the generated data; the demo site uses real "
+        "accounts created at sign-up. (v) We assume that an honest user always passes MFA and an attacker never does. (vi) The new-user rule and the "
+        "lockout never fire in the generated test data; on the public data they fire mostly on legitimate logins, so their security value is shown by the automated tests and the live demo, not by the replay. (vii) The impossible-travel rule (900 km/h) is "
+        "responsible for most extra false challenges; its threshold was not tuned and it relies on IP-based positions, which VPNs and mobile networks make unreliable. "
+        "It should be tuned on validation data or combined with device and network context."))
+    lim = para_after(lim, (
+        "*Security and deployment.* (viii) The hop from CloudFront to the load balancer is plain HTTP over the AWS network; only the visitor's hop is HTTPS, and "
+        "a custom domain with a certificate on the load balancer would close the gap. (ix) POST /login-risk trusts its caller by design, because it is meant to be called by a "
+        "login server: anyone who reaches the load balancer can send any user, address or position. It needs caller authentication (for example IAM or mutual TLS) in production. "
+        "(x) The lockout lets an attacker lock a known account out for five minutes at a time, so it needs per-address throttling or a way to unlock. "
+        "(xi) The second factor is simulated: the page shows the code instead of sending an SMS. (xii) The origin secret is passed to the servers "
+        "as a stack parameter in their start-up script; AWS Secrets Manager would be better. (xiii) The service has one NAT gateway, so one zone failure would cut outgoing "
+        "internet access. (xiv) The account type does not allow console sign-in for the member users."
+        + (" (xv) The load and scaling tests were run before the rules and the demo site were added." if LOAD_TEST_BEFORE_RULES else "")), like=lim)
+    para_after(lim, (
+        "*Future work.* A device is recognised only by browser family and operating system. A MAC address cannot be used: it never leaves the local network, "
+        "so a server on the internet does not see it, and browsers do not reveal it. A persistent device cookie (\"remember this device\") would be a stronger "
+        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, treat first logins separately, send real "
+        "SMS or app-based codes, add a domain name, and connect the service to an identity provider."), like=lim)
+    cl = set_text(P_("[Summarise the problem"), (
+        "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context, applies hard rules (new user, new country, new device, "
+        "impossible travel, lockout) and asks for MFA only when needed. It runs in its own network across two Availability Zones behind CloudFront and a load balancer, is created from one template, and "
+        f"scaled from two to four servers while answering {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. On generated data with long user histories the deployed policy caught "
+        f"{pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for static rules, but challenged {ratio:.1f} times as many legitimate logins "
+        f"({pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}%); {gain_txt}. On public data, where most users "
+        f"log in only a few times, it caught {vp['TP']} against {vb['TP']} of {n_v['ato']} takeovers (McNemar p {pval(U['mcnemar_exact_p'])}). Simple rules are therefore a strong "
+        "reference. What the policy adds is a challenge level that can be tuned, a block tier that spares honest users, a lockout, and a reason for each decision."))
 
     # ---- team ----
-    set_text([x for x in doc.paragraphs if x.text.strip() == "TABLE IV"][-1], "TABLE V")
+    set_text([x for x in doc.paragraphs if x.text.strip() == "TABLE IV"][-1], f"TABLE {team_no}")
     fill_table(T[6], [[st["name"], st["id"], st["role"]] for st in team], header=["Member", "ID", "Main Responsibilities"])
     set_table_width(T[6], 3.4, [1, 0.6, 1.9])
 
@@ -684,7 +1074,7 @@ def build(results, out_path):
         "Cloud storage path": f"s3://{bucket}/raw/ (rba-dataset.zip, rba-sample.csv.gz, logins.csv.gz) and /processed/",
         "Screenshots of the cloud console": "Screenshots of the AWS console: figures below",
         "Execution logs": "Execution logs: results/ec2_job.log and results/real_data/ec2_job.log, copied from S3",
-        "Configuration details": f"Configuration: {region}, {itype} and t3.micro, AMI {cloud['image_id']}, seed 42, Python {env['python']}, "
+        "Configuration details": f"Configuration: {region}, {itype} and t3.micro, AMI {cloud['image_id']}, seed {cfg['seed']}, Python {env['python']}, "
                                  f"numpy {lib['numpy']}, pandas {lib['pandas']}, scikit-learn {lib['scikit-learn']}",
         "Billing or usage": "Billing or usage screenshot",
     }
@@ -727,6 +1117,8 @@ EVIDENCE = [
     ("dashboard_top.png", "CloudWatch dashboard during the scaling test: decisions, servers, requests and response time."),
     ("dashboard_bottom.png", "CloudWatch dashboard: CPU and the latest decisions from the application log."),
     ("alarm_history.png", "CloudWatch alarm \"many blocked logins\": it went off during the test and recovered."),
+    ("cloudfront.png", "Amazon CloudFront distribution d3powe8k9hxpf9.cloudfront.net: its only origin is the load balancer (Elastic Load Balancing, HTTP only), giving HTTPS for the demo site."),
+    ("site_login.png", "Demo site: login with the decision, the reasons and the captured context: location, browser and system from the device; server time, IP address, network, country and city from the server (IP address and coordinates blurred for privacy)."),
     ("cloudformation.png", "CloudFormation stack rba, deployed successfully (UPDATE_COMPLETE)."),
     ("lambda.png", "Lambda function rba-profile-loader, started by S3 when a new model is uploaded."),
     ("demo_block.png", "Live demo on EC2 behind the load balancer: an account takeover is blocked."),
@@ -736,7 +1128,7 @@ EVIDENCE = [
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--results", default=os.path.join(ROOT, "results"))
+    ap.add_argument("--results", default=os.environ.get("RBA_RESULTS") or os.path.join(ROOT, "results"))
     ap.add_argument("--out", default=os.path.join(ROOT, "report", "CS489_Phase2_Report.docx"))
     a = ap.parse_args()
     print("wrote", build(a.results, a.out))

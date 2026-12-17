@@ -20,7 +20,9 @@
     "ip_fanout_window_s": 3600,
     "ip_fanout_weight": 2.0,
     "failed_window_s": 3600,
-    "failed_weight": 1.5
+    "failed_weight": 1.5,
+    "lockout_failures": 5,
+    "lockout_s": 300
   },
   "model": {
     "inputs": [
@@ -94,6 +96,12 @@
   },
   "thresholds": {
     "step_up": 3.2632,
-    "block": 6.8031
-  }
+    "block": 11.3435
+  },
+  "rules": [
+    "new_user",
+    "impossible_travel",
+    "new_country",
+    "new_device"
+  ]
 }

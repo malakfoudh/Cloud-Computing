@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Risk-Adaptive Login · Sign-up and Login Demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d1f23; --muted:#667085; --line:#e4e7ec;
+          --allow:#0a8f3c; --step:#b86e00; --block:#c4302b; --accent:#257de0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 28px; background:#101828; color:#fff; }
+  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; color:#c0c6d4; font-size:13px; }
+  header a { color:#9cc4f5; }
+  main { display:grid; grid-template-columns: 380px 1fr; gap:20px; padding:20px 28px; max-width:1200px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding:16px; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card + .card { margin-top:16px; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-top:8px; }
+  input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:8px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.6; cursor:default; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; margin-top:12px; }
+  .tabs { display:flex; gap:8px; margin-bottom:6px; }
+  .tabs button { flex:1; }
+  .tabs button.active { border-color:var(--accent); box-shadow:0 0 0 2px #257de033; font-weight:600; }
+  .msg { margin-top:10px; font-size:13px; min-height:18px; }
+  .ok { color:var(--allow); } .err { color:var(--block); }
+  .decision { font-size:34px; font-weight:700; margin:0; }
+  .ALLOW { color:var(--allow); } .STEP_UP { color:var(--step); } .BLOCK { color:var(--block); }
+  .meter { height:12px; background:#eef0f3; border-radius:6px; overflow:hidden; margin:8px 0 4px; }
+  .meter div { height:100%; border-radius:6px; transition:width .4s; width:0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:5px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.k { color:var(--muted); width:42%; }
+  td.v { word-break:break-all; }
+  .bar { height:8px; border-radius:4px; display:inline-block; vertical-align:middle; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width: 700px) { .row { grid-template-columns:1fr; } }
+  .row .card + .card { margin-top:0; }
+  .muted { color:var(--muted); font-size:12px; }
+  ul.reasons { margin:8px 0 0; padding-left:20px; }
+  ul.reasons li { margin:3px 0; }
+  .sms { margin-top:12px; padding:12px; background:#fff8ec; border:1px dashed var(--step); border-radius:8px; }
+  .sms .code { font-size:26px; font-weight:700; letter-spacing:.2em; color:var(--step); }
+  .mfa-row { display:flex; gap:8px; margin-top:8px; }
+  .mfa-row input { flex:1; letter-spacing:.2em; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sign-up and Login Demo</h1>
+  <p>Try the risk-adaptive system with a real account · the location, browser and system come from your device, the time and network from the server · <a href="/">scenario demo</a></p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <div class="tabs">
+        <button id="tab-signup" type="button">Sign up</button>
+        <button id="tab-login" type="button" class="active">Log in</button>
+      </div>
+      <form id="form-signup" class="hidden" autocomplete="off">
+        <label for="su-user">Username (3-32 characters: a-z, 0-9, _ . -)</label>
+        <input id="su-user" maxlength="32" autocomplete="username" required>
+        <label for="su-pass">Password (at least 8 characters)</label>
+        <input id="su-pass" type="password" maxlength="128" autocomplete="new-password" required>
+        <button class="primary" type="submit">Create account</button>
+        <div class="msg" id="su-msg"></div>
+      </form>
+      <form id="form-login" autocomplete="off">
+        <label for="li-user">Username</label>
+        <input id="li-user" maxlength="32" autocomplete="username" required>
+        <label for="li-pass">Password</label>
+        <input id="li-pass" type="password" maxlength="128" autocomplete="current-password" required>
+        <button class="primary" type="submit" id="li-btn">Log in → evaluate risk</button>
+        <div class="msg" id="li-msg"></div>
+      </form>
+      <div class="muted" style="margin-top:8px">A brand-new account always gets a second-factor check on its first login.
+        This is a demo: do not use a real password.</div>
+    </div>
+    <div class="card">
+      <h2>What we send (from your device)</h2>
+      <table id="sent"></table>
+      <div class="muted" id="geo-status" style="margin-top:8px"></div>
+      <div class="muted">The time, IP address, network (ASN), country and city are <b>not</b> sent by the page: the server reads them itself.</div>
+    </div>
+  </section>
+  <section>
+    <div class="card" id="result-card">
+      <h2>Access decision</h2>
+      <p class="decision" id="decision">—</p>
+      <div class="meter"><div id="meterbar"></div></div>
+      <div class="muted" id="riskline">Risk 0–100 (the step-up threshold is at 50)</div>
+      <ul class="reasons" id="reasons"></ul>
+      <div id="lock" class="msg err"></div>
+      <div id="mfa"></div>
+    </div>
+    <div class="row" id="details" style="margin-top:16px">
+      <div class="card"><h2>Captured by the server</h2><table id="srv"></table>
+        <div class="muted" id="perf"></div></div>
+      <div class="card"><h2>Behaviour signals</h2><table id="feat"></table>
+        <div class="muted">log-likelihood ratio: &gt;0 unusual for this user, &lt;0 habitual</div>
+        <table id="ctx" style="margin-top:10px"></table></div>
+    </div>
+  </section>
+</main>
+<script src="/site.js"></script>
+</body>
+</html>

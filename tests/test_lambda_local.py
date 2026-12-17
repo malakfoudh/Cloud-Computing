@@ -1,5 +1,7 @@
 """Offline test of the Lambda handler with in-memory fakes for S3 and DynamoDB.
 
+The handler uses server time only, so tests drive a fake clock (patched `time` in the handler).
+
 Run: python -m pytest -q tests   (or: python tests/test_lambda_local.py)
 """
 import json
@@ -82,29 +84,57 @@ def call(h, route, body):
     return r["statusCode"], json.loads(r["body"])
 
 
-def check_flow(backend):
+class Clock:
+    """Fake server clock installed as handler.time."""
+
+    def __init__(self, h, t=1_700_000_000):
+        self.t = t
+        h.time = types.SimpleNamespace(time=lambda: self.t)
+
+
+def habitual(prof, uid):
+    """A login that looks like the user's usual one (most frequent value of every feature)."""
+    top = {f: max(v, key=v.get) for f, v in prof["counts"].items()}
+    last = prof["last"]
+    return {"user_id": uid, "ip": top["ip"], "asn": top["asn"], "country": top["country"],
+            "device_type": top["device_type"], "os": top["os"], "browser": top["browser"],
+            "lat": last["lat"], "lon": last["lon"]}, int(top["hour_bin"])
+
+
+def next_habitual_ts(prof, hour_bin):
+    """A time one day after the last login, inside the user's habitual 4-hour bin."""
+    day = prof["last"]["ts"] + 86400
+    return day - day % 86400 + 3600 * 4 * hour_bin + 1800
+
+
+def setup_user(backend="dynamodb"):
     h, tables, profiles = load_handler(backend)
     uid, prof = max(profiles.items(), key=lambda kv: kv[1]["n"])
     h._put_profile(uid, prof)
-    # a habitual login: most frequent value of every feature + last location
-    top = {f: max(v, key=v.get) for f, v in prof["counts"].items()}
-    last = prof["last"]
-    normal = {"user_id": uid, "ip": top["ip"], "asn": top["asn"], "country": top["country"],
-              "device_type": top["device_type"], "os": top["os"], "browser": top["browser"],
-              "lat": last["lat"], "lon": last["lon"], "ts": last["ts"] + 86400 + 3600 * int(top["hour_bin"]) * 4 - (last["ts"] + 86400) % 86400}
+    normal, hb = habitual(prof, uid)
+    clock = Clock(h, next_habitual_ts(prof, hb))
+    return h, clock, uid, prof, normal
+
+
+def check_flow(backend):
+    h, clock, uid, prof, normal = setup_user(backend)
     code, r = call(h, "POST /login-risk", normal)
     assert code == 200, r
-    print("habitual login ->", r["decision"], r["risk"], r["score"])
-    assert r["decision"] == "ALLOW"
+    print("habitual login ->", r["decision"], r["risk"], r["score"], r["reasons"])
+    assert r["decision"] == "ALLOW" and r["reasons"] == []
 
     # takeover attempt: new country, IP, ASN, headless browser, 1 hour later
     attack = dict(normal, ip="203.0.113.9", asn="64999", country="BR", browser="Headless Chrome 131",
-                  os="Linux", device_type="desktop", lat=-23.55, lon=-46.63, ts=normal["ts"] + 3600)
+                  os="Linux", device_type="desktop", lat=-23.55, lon=-46.63)
+    clock.t += 3600 - 60
     for _ in range(3):
-        call(h, "POST /login-failed", {"user_id": uid, "ip": attack["ip"], "ts": attack["ts"] - 60})
+        code, f = call(h, "POST /login-failed", {"user_id": uid, "ip": attack["ip"]})
+        assert f["recorded"] and not f["locked"] and f["retry_after_s"] == 0, f
+    clock.t += 60
     code, r = call(h, "POST /login-risk", attack)
-    print("attack login   ->", r["decision"], r["risk"], r["score"], r["signals"]["context"])
+    print("attack login   ->", r["decision"], r["risk"], r["score"], r["reasons"], r["signals"]["context"])
     assert r["decision"] in ("STEP_UP", "BLOCK")
+    assert "new_country" in r["reasons"]
 
     code, r2 = call(h, "POST /mfa-verified", {"event_id": r["event_id"]})
     print("mfa-verified   ->", r2)
@@ -132,7 +162,160 @@ def test_s3():
     check_flow("s3")
 
 
+def test_new_user_step_up():
+    h, clock, uid, prof, normal = setup_user()
+    code, r = call(h, "POST /login-risk", dict(normal, user_id="brand-new-user"))
+    assert code == 200 and r["decision"] in ("STEP_UP", "BLOCK"), r
+    assert "new_user" in r["reasons"]
+    assert h._get_profile("brand-new-user")["n"] == 0  # nothing learned before MFA
+    if r["decision"] == "STEP_UP":
+        assert call(h, "POST /mfa-verified", {"event_id": r["event_id"]})[1]["updated"]
+        code, r = call(h, "POST /login-risk", dict(normal, user_id="brand-new-user"))
+        assert "new_user" not in r["reasons"]
+
+
+def test_impossible_travel():
+    h, clock, uid, prof, normal = setup_user()
+    code, r = call(h, "POST /login-risk", normal)
+    assert r["decision"] == "ALLOW", r
+    clock.t += 300  # five minutes later, on the other side of the planet, otherwise habitual
+    far = dict(normal, lat=-normal["lat"], lon=((normal["lon"] + 180 + 180) % 360) - 180)
+    code, r = call(h, "POST /login-risk", far)
+    assert r["decision"] in ("STEP_UP", "BLOCK"), r
+    assert "impossible_travel" in r["reasons"], r["reasons"]
+    assert r["signals"]["context"]["speed_kmh"] > 900
+
+
+def test_new_country_with_history():
+    h, clock, uid, prof, normal = setup_user()
+    assert h._get_profile(uid)["n"] > 0
+    code, r = call(h, "POST /login-risk", dict(normal, country="ZZ"))
+    assert r["decision"] in ("STEP_UP", "BLOCK"), r
+    assert "new_country" in r["reasons"] and "new_user" not in r["reasons"]
+
+
+def test_body_ts_is_ignored():
+    h, clock, uid, prof, normal = setup_user()
+    code, r = call(h, "POST /login-risk", dict(normal, ts=5))
+    assert code == 200
+    assert int(h._state.get_event(r["event_id"])["ts"]) == clock.t
+    assert h._event_from_body(dict(normal, ts=5), 1234)["ts"] == 1234
+    call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9", "ts": 5})
+    assert h._get_profile(uid)["fails"] == [clock.t]
+
+
+def test_lockout_after_five_failures():
+    h, clock, uid, prof, normal = setup_user()
+    n0 = prof["n"]
+    assert h.lock_status(uid) == {"locked": False, "retry_after_s": 0}
+    for i in range(4):
+        _, f = call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+        assert f == {"recorded": True, "recent_failures": i + 1, "locked": False, "retry_after_s": 0}, f
+        clock.t += 10
+    _, f = call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+    assert f == {"recorded": True, "recent_failures": 5, "locked": True, "retry_after_s": 300}, f
+    assert h.lock_status(uid) == {"locked": True, "retry_after_s": 300}
+
+    clock.t += 100
+    _, r = call(h, "POST /login-risk", normal)  # even the habitual login is blocked while locked
+    assert r["decision"] == "BLOCK" and r["reasons"] == ["account_locked"], r
+    assert r["retry_after_s"] == 200
+    assert h._get_profile(uid)["n"] == n0  # no learning while locked
+    assert h._state.get_event(r["event_id"])["decision"] == "BLOCK"  # but audited
+    _, f = call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+    assert f == {"recorded": False, "locked": True, "retry_after_s": 200}, f
+
+    clock.t += 201  # 301 s after the lock started
+    assert h.lock_status(uid) == {"locked": False, "retry_after_s": 0}
+    assert h._get_profile(uid)["fails"] == []
+    _, r = call(h, "POST /login-risk", normal)
+    assert r["decision"] == "ALLOW" and r["reasons"] == [], r
+    assert "retry_after_s" not in r
+
+
+def test_failures_outside_the_window_do_not_lock():
+    h, clock, uid, prof, normal = setup_user()
+    for _ in range(4):
+        call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+    clock.t += 3601
+    _, f = call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+    assert f["recent_failures"] == 1 and not f["locked"], f
+
+
+def test_rules_only_raise():
+    sys.path.insert(0, os.path.join(ROOT, "rba"))
+    import scoring
+    dev = {"browser": "Chrome 127", "os": "Windows"}
+    ev = dict(dev, country="ZZ")
+    new = scoring.new_profile()
+    old = {"n": 3, "counts": {"country": {"EG": 3}, "browser": {"Chrome 127": 3}, "os": {"Windows": 3}},
+           "last": None, "fails": []}
+    ok = {"impossible_travel": 0.0}
+    eg = dict(dev, country="EG")
+    assert scoring.apply_rules("BLOCK", ev, new, ok) == ("BLOCK", ["new_user"])
+    assert scoring.apply_rules("BLOCK", ev, old, {"impossible_travel": 4.0}) == \
+        ("BLOCK", ["impossible_travel", "new_country"])
+    assert scoring.apply_rules("ALLOW", ev, old, ok) == ("STEP_UP", ["new_country"])
+    assert scoring.apply_rules("ALLOW", eg, old, {"impossible_travel": 4.0}) == \
+        ("STEP_UP", ["impossible_travel"])
+    assert scoring.apply_rules("ALLOW", eg, old, ok) == ("ALLOW", [])
+    assert scoring.apply_rules("STEP_UP", eg, old, ok) == ("STEP_UP", [])
+    # new device: browser family or OS never seen; a new version of a known family is not new
+    assert scoring.apply_rules("ALLOW", dict(eg, browser="Chrome 131"), old, ok) == ("ALLOW", [])
+    assert scoring.apply_rules("ALLOW", dict(eg, browser="Firefox 120"), old, ok) == ("STEP_UP", ["new_device"])
+    assert scoring.apply_rules("ALLOW", dict(eg, os="Linux"), old, ok) == ("STEP_UP", ["new_device"])
+    assert scoring.apply_rules("BLOCK", dict(ev, browser="Firefox 120"), old, {"impossible_travel": 4.0}) == \
+        ("BLOCK", ["impossible_travel", "new_country", "new_device"])
+    assert scoring.apply_rules("ALLOW", dict(eg, browser="Firefox 120"), new, ok) == ("STEP_UP", ["new_user"])
+    ev2 = dict(eg, browser="Firefox 120")
+    assert scoring.baseline_rule(ev2, old) and scoring.is_new_device(ev2, old)
+
+
+def test_new_device_with_history():
+    """Known country and place, but a browser family or OS never used on the account."""
+    h, clock, uid, prof, normal = setup_user()
+    import scoring
+    pr = h._get_profile(uid)
+    fams, oses = {scoring.browser_family(b) for b in pr["counts"]["browser"]}, set(pr["counts"]["os"])
+    code, r = call(h, "POST /login-risk", normal)
+    assert r["decision"] == "ALLOW" and "new_device" not in r["reasons"], r
+
+    unseen_browser = next(b for b in ("Opera 100", "Vivaldi 6", "Brave 1", "Konqueror 5") if b not in fams)
+    clock.t += 60
+    code, r = call(h, "POST /login-risk", dict(normal, browser=unseen_browser))
+    assert r["decision"] in ("STEP_UP", "BLOCK") and "new_device" in r["reasons"], r
+    assert "new_country" not in r["reasons"] and "new_user" not in r["reasons"], r
+
+    unseen_os = next(o for o in ("Solaris", "Haiku", "Plan9") if o not in oses)
+    clock.t += 60
+    code, r = call(h, "POST /login-risk", dict(normal, os=unseen_os))
+    assert r["decision"] in ("STEP_UP", "BLOCK") and "new_device" in r["reasons"], r
+
+
+def test_new_browser_version_is_not_a_new_device():
+    h, clock, uid, prof, normal = setup_user()
+    import scoring
+    fam = scoring.browser_family(normal["browser"])
+    assert normal["browser"] != fam, normal["browser"]  # dataset browsers carry a version
+    profile = h._get_profile(uid)
+    newer = fam + " " + str(max(int(b.rsplit(" ", 1)[1]) for b in profile["counts"]["browser"]
+                                if scoring.browser_family(b) == fam) + 4)
+    assert newer not in profile["counts"]["browser"]
+    code, r = call(h, "POST /login-risk", dict(normal, browser=newer))
+    assert "new_device" not in r["reasons"], r
+    assert scoring.apply_rules("ALLOW", dict(normal, browser=newer), profile, {"impossible_travel": 0.0}) == ("ALLOW", [])
+
+
 if __name__ == "__main__":
     test_dynamodb()
     test_s3()
+    test_new_user_step_up()
+    test_impossible_travel()
+    test_new_country_with_history()
+    test_new_device_with_history()
+    test_new_browser_version_is_not_a_new_device()
+    test_body_ts_is_ignored()
+    test_lockout_after_five_failures()
+    test_failures_outside_the_window_do_not_lock()
+    test_rules_only_raise()
     print("OK")

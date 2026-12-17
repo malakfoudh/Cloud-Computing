@@ -1,7 +1,7 @@
 """Exact McNemar tests on the generated data: is the gain over the baseline more than luck?
 
 Reads the scored logins that the AWS run wrote (seed 42 and the repeat seeds) and compares, for the
-same takeovers, which method caught them at the deployed threshold -> results/significance.json
+same takeovers, which method caught them at the deployed policy (learned model at its threshold + the hard rules and lockout) -> results/significance.json
 
 Usage: python -m rba.significance [--results results]
 """
@@ -20,7 +20,10 @@ def one(folder):
     with open(os.path.join(folder, "metrics.json")) as f:
         t = json.load(f)["thresholds"]["deployed"]["step_up"]
     test = r[r.split == "test"]
-    return uncertainty(test, test["learned"].values >= t)
+    if "rule_flag" not in test:
+        raise SystemExit(f"{folder}: scored_logins.csv.gz has no rule columns, re-run rba.experiments")
+    # deployed policy = model + rules
+    return uncertainty(test, (test["learned"].values >= t) | (test["rule_flag"].values == 1))
 
 
 def main():

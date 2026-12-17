@@ -1,0 +1,45 @@
+{
+ "method": "Compares three candidate rules on the test split, each added on top of the first rule set (model + new user + impossible travel + new country + lockout):   new_ip      the IP was never used by the account owner before   new_asn     the network (ASN) was never used by the account owner before   new_device  the browser family or OS was never used by the account owner before",
+ "test_takeovers": 256,
+ "test_targeted": 30,
+ "test_legit": 78116,
+ "first_rule_set": {
+  "caught": 240,
+  "targeted_caught": 15,
+  "legit_challenged": 781,
+  "fcr": 0.01
+ },
+ "missed_by_first_rule_set": 16,
+ "missed_targeted": 15,
+ "legit_share_new": {
+  "new_ip": 0.2585,
+  "new_asn": 0.0069,
+  "new_device": 0.0029
+ },
+ "candidates": {
+  "new_ip": {
+   "caught": 256,
+   "targeted_caught": 30,
+   "legit_challenged": 20349,
+   "fcr": 0.2605,
+   "extra_caught": 16,
+   "extra_legit_challenged": 19568
+  },
+  "new_asn": {
+   "caught": 242,
+   "targeted_caught": 17,
+   "legit_challenged": 959,
+   "fcr": 0.0123,
+   "extra_caught": 2,
+   "extra_legit_challenged": 178
+  },
+  "new_device": {
+   "caught": 248,
+   "targeted_caught": 23,
+   "legit_challenged": 987,
+   "fcr": 0.0126,
+   "extra_caught": 8,
+   "extra_legit_challenged": 206
+  }
+ }
+}

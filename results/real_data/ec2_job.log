@@ -1,9 +1,9 @@
 ++ date -u
-+ echo 'job real-1 start Thu Dec 17 12:38:01 UTC 2026'
-job real-1 start Thu Dec 17 12:38:01 UTC 2026
++ echo 'job run-20261218-001346 start Thu Dec 17 22:13:58 UTC 2026'
+job run-20261218-001346 start Thu Dec 17 22:13:58 UTC 2026
 + dnf install -y python3.11 python3.11-pip unzip
-Amazon Linux 2023 repository                     83 MB/s |  95 MB     00:01    
-Amazon Linux 2023 Kernel Livepatch repository   1.2 MB/s | 122 kB     00:00    
+Amazon Linux 2023 repository                     88 MB/s |  96 MB     00:01    
+Amazon Linux 2023 Kernel Livepatch repository   1.0 MB/s | 122 kB     00:00    
 Package unzip-6.0-68.amzn2023.0.2.x86_64 is already installed.
 Dependencies resolved.
 ================================================================================
@@ -28,16 +28,16 @@ Install  8 Packages
 Total download size: 16 M
 Installed size: 68 M
 Downloading Packages:
-(1/8): libxcrypt-compat-4.4.33-7.amzn2023.x86_6 3.1 MB/s |  92 kB     00:00    
-(2/8): python3.11-3.11.18-1.amzn2023.0.2.x86_64 962 kB/s |  28 kB     00:00    
-(3/8): mpdecimal-2.5.1-3.amzn2023.0.3.x86_64.rp 2.9 MB/s | 101 kB     00:00    
-(4/8): python3.11-pip-wheel-22.3.1-2.amzn2023.0  44 MB/s | 1.4 MB     00:00    
-(5/8): python3.11-pip-22.3.1-2.amzn2023.0.15.no  52 MB/s | 2.8 MB     00:00    
-(6/8): python3.11-setuptools-65.5.1-2.amzn2023.  53 MB/s | 1.5 MB     00:00    
-(7/8): python3.11-setuptools-wheel-65.5.1-2.amz  22 MB/s | 717 kB     00:00    
-(8/8): python3.11-libs-3.11.18-1.amzn2023.0.2.x  79 MB/s | 9.7 MB     00:00    
+(1/8): mpdecimal-2.5.1-3.amzn2023.0.3.x86_64.rp 5.0 MB/s | 101 kB     00:00    
+(2/8): python3.11-3.11.18-1.amzn2023.0.2.x86_64 1.1 MB/s |  28 kB     00:00    
+(3/8): libxcrypt-compat-4.4.33-7.amzn2023.x86_6 3.0 MB/s |  92 kB     00:00    
+(4/8): python3.11-pip-22.3.1-2.amzn2023.0.15.no  74 MB/s | 2.8 MB     00:00    
+(5/8): python3.11-pip-wheel-22.3.1-2.amzn2023.0  34 MB/s | 1.4 MB     00:00    
+(6/8): python3.11-setuptools-65.5.1-2.amzn2023.  42 MB/s | 1.5 MB     00:00    
+(7/8): python3.11-setuptools-wheel-65.5.1-2.amz  20 MB/s | 717 kB     00:00    
+(8/8): python3.11-libs-3.11.18-1.amzn2023.0.2.x  81 MB/s | 9.7 MB     00:00    
 --------------------------------------------------------------------------------
-Total                                            83 MB/s |  16 MB     00:00     
+Total                                            86 MB/s |  16 MB     00:00     
 Running transaction check
 Transaction check succeeded.
 Running transaction test
@@ -74,7 +74,7 @@ Installed:
 
 Complete!
 + dnf install -y amazon-cloudwatch-agent
-Last metadata expiration check: 0:00:06 ago on Thu Dec 17 12:38:18 2026.
+Last metadata expiration check: 0:00:06 ago on Thu Dec 17 22:14:15 2026.
 Dependencies resolved.
 ================================================================================
  Package                   Arch     Version                 Repository     Size
@@ -89,9 +89,9 @@ Install  1 Package
 Total download size: 80 M
 Installed size: 281 M
 Downloading Packages:
-amazon-cloudwatch-agent-1.300075.0-1.amzn2023.x  79 MB/s |  80 MB     00:01    
+amazon-cloudwatch-agent-1.300075.0-1.amzn2023.x  80 MB/s |  80 MB     00:01    
 --------------------------------------------------------------------------------
-Total                                            75 MB/s |  80 MB     00:01     
+Total                                            76 MB/s |  80 MB     00:01     
 Running transaction check
 Transaction check succeeded.
 Running transaction test
@@ -114,15 +114,15 @@ Complete!
 + /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/root/cwagent.json
 ****** processing amazon-cloudwatch-agent ******
 Starting config-downloader, this will map back to a call to amazon-cloudwatch-agent
-Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-downloader -mode ec2 -download-source file:/root/cwagent.json -output-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default]I! Trying to detect region from ec2
+Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-downloader -output-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default -mode ec2 -download-source file:/root/cwagent.json]I! Trying to detect region from ec2
 D! [EC2] Found active network interface
 Start configuration validation...
 Starting config-translator, this will map back to a call to amazon-cloudwatch-agent
-Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-translator -input /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -input-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -output /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml -mode ec2 -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default]2026/12/17 12:38:31 Reading json config file path: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d/file_cwagent.json.tmp ...
-2026/12/17 12:38:31 I! Valid Json input schema.
+Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-translator -input /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -input-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -output /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml -mode ec2 -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default]2026/12/17 22:14:28 Reading json config file path: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d/file_cwagent.json.tmp ...
+2026/12/17 22:14:28 I! Valid Json input schema.
 I! Trying to detect region from ec2
 D! [EC2] Found active network interface
-2026/12/17 12:38:31 Configuration validation first phase succeeded
+2026/12/17 22:14:28 Configuration validation first phase succeeded
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent -schematest -config /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml
 Configuration validation second phase succeeded
 Configuration validation succeeded
@@ -131,7 +131,7 @@ Created symlink /etc/systemd/system/multi-user.target.wants/amazon-cloudwatch-ag
 + mkdir -p /opt/rba
 + cd /opt/rba
 + aws s3 cp s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip .
-Completed 26.4 KiB/26.4 KiB (441.3 KiB/s) with 1 file(s) remainingdownload: s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip to ./rba_code.zip
+Completed 33.1 KiB/33.1 KiB (397.8 KiB/s) with 1 file(s) remainingdownload: s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip to ./rba_code.zip
 + unzip -o rba_code.zip
 Archive:  rba_code.zip
   inflating: rba/preprocess.py       
@@ -142,8 +142,10 @@ Archive:  rba_code.zip
   inflating: rba/experiments.py      
   inflating: rba/generate_data.py    
   inflating: rba/pipeline.py         
+  inflating: rba/significance.py     
   inflating: rba/envinfo.py          
   inflating: rba/io_utils.py         
+  inflating: rba/rule_candidates.py  
   inflating: rba/fetch_real.py       
   inflating: requirements-job.txt    
 + python3.11 -m venv venv
@@ -151,15 +153,15 @@ Archive:  rba_code.zip
 
 [notice] A new release of pip available: 22.3.1 -> 26.3.1
 [notice] To update, run: python3.11 -m pip install --upgrade pip
-+ venv/bin/python -u -m rba.pipeline --bucket rba-zt-152029016761-eu-north-1 --run-id real-1 --real --scaling
++ venv/bin/python -u -m rba.pipeline --bucket rba-zt-152029016761-eu-north-1 --run-id run-20261218-001346 --real --scaling
 
 === preprocess ===
-processed 369,279 events in 5.21 s -> s3://rba-zt-152029016761-eu-north-1/processed/real
+processed 369,279 events in 5.19 s -> s3://rba-zt-152029016761-eu-north-1/processed/real
 
 === experiments ===
-  scaling 0.25: 91,735 events in 2.26s
-  scaling  0.5: 184,604 events in 5.23s
-  scaling  1.0: 369,279 events in 11.27s
+  scaling 0.25: 91,735 events in 2.99s
+  scaling  0.5: 184,604 events in 6.16s
+  scaling  1.0: 369,279 events in 12.40s
 {
  "baseline": {
   "TP": 48,
@@ -177,6 +179,24 @@ processed 369,279 events in 5.21 s -> s3://rba-zt-152029016761-eu-north-1/proces
  },
  "proposed": {
   "TP": 49,
+  "FP": 63508,
+  "FN": 6,
+  "TN": 55817,
+  "detection_rate": 0.8909,
+  "false_challenge_rate": 0.5322,
+  "precision": 0.0008,
+  "f1": 0.0015,
+  "challenge_rate": 0.5324,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 0.0868,
+  "auc": 0.748,
+  "account_detection": 0.9074,
+  "compromised_accounts": 54,
+  "block_rate_ato": 0.0364,
+  "block_rate_legit": 0.0004
+ },
+ "model_only": {
+  "TP": 49,
   "FP": 50744,
   "FN": 6,
   "TN": 68581,
@@ -185,50 +205,78 @@ processed 369,279 events in 5.21 s -> s3://rba-zt-152029016761-eu-north-1/proces
   "precision": 0.001,
   "f1": 0.0019,
   "challenge_rate": 0.4255,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 0.0868,
   "auc": 0.8522,
   "account_detection": 0.9074,
-  "compromised_accounts": 54
+  "compromised_accounts": 54,
+  "block_rate_ato": 0.0364,
+  "block_rate_legit": 0.0002
+ },
+ "rules_only": {
+  "TP": 48,
+  "FP": 48307,
+  "FN": 7,
+  "TN": 71018,
+  "detection_rate": 0.8727,
+  "false_challenge_rate": 0.4048,
+  "precision": 0.001,
+  "f1": 0.002,
+  "challenge_rate": 0.4051,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.8889,
+  "compromised_accounts": 54,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0002
+ },
+ "rules_validation": {
+  "budget_fcr": 0.4458,
+  "rules_alone_fcr": 0.4461,
+  "rules_alone_detection": 0.7308,
+  "model_only_fcr": 0.4458,
+  "model_only_detection": 0.8462,
+  "model_plus_rules_fcr": 0.5543,
+  "model_plus_rules_detection": 0.8462
  },
  "timing": {
-  "load_s": 1.34,
-  "stream_s": 10.69,
-  "train_s": 0.51,
+  "load_s": 1.03,
+  "stream_s": 12.01,
+  "train_s": 0.423,
   "events": 369279,
-  "events_per_s": 34541.9,
-  "total_s": 32.69
+  "events_per_s": 30737.3,
+  "total_s": 36.52
  }
 }
 
 === figures ===
 figures -> results/figures
 
-uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/real-1
+uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/run-20261218-001346
 {
- "run_id": "real-1",
- "total_seconds": 48.74,
+ "run_id": "run-20261218-001346",
+ "total_seconds": 53.93,
  "steps": [
   {
    "step": "preprocess",
-   "seconds": 9.77,
+   "seconds": 9.76,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/raw/rba-sample.csv.gz --out s3://rba-zt-152029016761-eu-north-1/processed/real --source kaggle-rba"
   },
   {
    "step": "experiments",
-   "seconds": 38.23,
+   "seconds": 43.38,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/processed/real --out results --scaling"
   },
   {
    "step": "figures",
-   "seconds": 0.74,
+   "seconds": 0.79,
    "cmd": "rba.plots --results results"
   }
  ],
  "args": {
   "bucket": "rba-zt-152029016761-eu-north-1",
   "local": false,
-  "run_id": "real-1",
+  "run_id": "run-20261218-001346",
   "users": 3000,
   "days": 120,
   "seed": 42,
@@ -237,10 +285,10 @@ uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/real-1
   "real": true,
   "extra_seeds": []
  },
- "started": "2026-12-17T12:38:51Z"
+ "started": "2026-12-17T22:14:48Z"
 }
 ++ date -u
-+ echo 'job real-1 done Thu Dec 17 12:39:46 UTC 2026'
-job real-1 done Thu Dec 17 12:39:46 UTC 2026
++ echo 'job run-20261218-001346 done Thu Dec 17 22:15:45 UTC 2026'
+job run-20261218-001346 done Thu Dec 17 22:15:45 UTC 2026
 + finish
-+ aws s3 cp /var/log/rba-job.log s3://rba-zt-152029016761-eu-north-1/results/real-1/ec2_job.log
++ aws s3 cp /var/log/rba-job.log s3://rba-zt-152029016761-eu-north-1/results/run-20261218-001346/ec2_job.log

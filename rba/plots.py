@@ -13,6 +13,17 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 BLUE, ORANGE, AQUA, GRAY, TEXT = "#257de0", "#f47230", "#00b894", "#9a9a9a", "#333333"
 BASE, PROP = ORANGE, BLUE
+P_KEY, LF_KEY, MO_KEY = "Proposed (model + rules)", "Proposed, low-friction (model + rules)", "Proposed model only (no rules)"
+OLD_P_KEY, OLD_LF_KEY = "Proposed (learned risk model)", "Proposed, low-friction (max-F1)"
+
+
+def prop_key(m):
+    """Main-table key of the proposed policy (older result files use the pre-rules names)."""
+    return P_KEY if P_KEY in m["main"] else OLD_P_KEY
+
+
+def lf_key(m):
+    return LF_KEY if LF_KEY in m["main"] else OLD_LF_KEY
 
 plt.rcParams.update({
     "font.size": 7.5, "font.family": "DejaVu Sans", "axes.edgecolor": "#bbbbbb",
@@ -34,16 +45,23 @@ def roc(m, out):
     fig, ax = plt.subplots(figsize=(3.4, 2.5))
     styles = {"UBA only (unsupervised)": (GRAY, "--"),
               "UBA + context (unsupervised)": (AQUA, "-."),
-              "Proposed (learned risk model)": (PROP, "-")}
+              "Proposed (learned risk model)": (PROP, ":")}
     for name, (c, ls) in styles.items():
         r = m["roc"][name]
         auc = m["ablation"][name]["auc"]
+        label = name.replace(" (unsupervised)", "")
+        if name == "Proposed (learned risk model)" and P_KEY in m["roc"]:
+            label = "Model only"
         ax.plot([100 * x for x in r["fpr"]], [100 * y for y in r["tpr"]], color=c, ls=ls,
-                lw=1.6, label=f"{name.replace(' (unsupervised)', '')} (AUC {auc:.3f})")
+                lw=1.6, label=f"{label} (AUC {auc:.3f})")
+    if P_KEY in m["roc"]:  # model + hard rules (what the live service runs)
+        r = m["roc"][P_KEY]
+        ax.plot([100 * x for x in r["fpr"]], [100 * y for y in r["tpr"]], color=PROP, ls="-", lw=1.8,
+                label=f"Model + rules (AUC {m['main'][P_KEY]['auc']:.3f})")
     b = m["main"]["Baseline (static rules)"]
     ax.scatter([100 * b["false_challenge_rate"]], [100 * b["detection_rate"]], s=36, color=BASE,
                zorder=5, edgecolor="white", linewidth=1.2, label="Baseline static rules")
-    p = m["main"]["Proposed (learned risk model)"]
+    p = m["main"][prop_key(m)]
     ax.scatter([100 * p["false_challenge_rate"]], [100 * p["detection_rate"]], s=36, color=PROP,
                marker="D", zorder=6, edgecolor="white", linewidth=1.2, label="Proposed operating point")
     low_fcr = max(b["false_challenge_rate"], p["false_challenge_rate"]) < 0.03
@@ -57,17 +75,22 @@ def roc(m, out):
 
 
 def comparison(m, out):
-    names = ["Baseline (static rules)", "Proposed (learned risk model)", "Proposed, low-friction (max-F1)"]
-    labels = ["Baseline", "Proposed", "Low-\nfriction"]
+    names = ["Baseline (static rules)", prop_key(m), lf_key(m)]
+    labels = ["Base-\nline", "Pro-\nposed", "Low-\nfriction"]
     colors = [BASE, PROP, "#8fbef0"]
+    if MO_KEY in m["main"]:  # ablation: the learned model without the hard rules
+        names.append(MO_KEY)
+        labels.append("Model\nonly")
+        colors.append(GRAY)
+    n = len(names)
     fig, axes = plt.subplots(1, 2, figsize=(3.4, 2.1))
     for ax, key, title in ((axes[0], "detection_rate", "Detection rate (%) ↑"),
                            (axes[1], "false_challenge_rate", "False-challenge rate (%) ↓")):
         vals = [100 * m["main"][n][key] for n in names]
-        bars = ax.bar(range(3), vals, color=colors, width=0.62, edgecolor="white", linewidth=1)
+        bars = ax.bar(range(n), vals, color=colors, width=0.62, edgecolor="white", linewidth=1)
         _bar_labels(ax, bars, "{:.1f}" if key == "detection_rate" else "{:.2f}")
-        ax.set_xticks(range(3))
-        ax.set_xticklabels(labels, fontsize=6.5)
+        ax.set_xticks(range(n))
+        ax.set_xticklabels(labels, fontsize=6.2)
         ax.set_title(title, fontsize=7.5, color=TEXT)
         ax.grid(axis="x", visible=False)
         ax.set_ylim(0, max(vals) * 1.2)
@@ -80,19 +103,26 @@ def by_attack(m, out):
     at = m["by_attack"]
     keys = list(at)
     fig, ax = plt.subplots(figsize=(3.4, 2.0))
-    w = 0.38
+    has_mo = all("proposed_model_only" in at[k] for k in keys)
+    w = 0.27 if has_mo else 0.38
     x = range(len(keys))
-    b1 = ax.bar([i - w / 2 for i in x], [100 * at[k]["baseline"] for k in keys], w, color=BASE,
+    off = [-w, 0, w] if has_mo else [-w / 2, w / 2]
+    b1 = ax.bar([i + off[0] for i in x], [100 * at[k]["baseline"] for k in keys], w, color=BASE,
                 label="Baseline", edgecolor="white", linewidth=1)
-    b2 = ax.bar([i + w / 2 for i in x], [100 * at[k]["proposed"] for k in keys], w, color=PROP,
+    b2 = ax.bar([i + off[1] for i in x], [100 * at[k]["proposed"] for k in keys], w, color=PROP,
                 label="Proposed", edgecolor="white", linewidth=1)
-    _bar_labels(ax, list(b1) + list(b2), "{:.0f}")
+    bars = list(b1) + list(b2)
+    if has_mo:
+        b3 = ax.bar([i + off[2] for i in x], [100 * at[k]["proposed_model_only"] for k in keys], w, color=GRAY,
+                    label="Model only", edgecolor="white", linewidth=1)
+        bars += list(b3)
+    _bar_labels(ax, bars, "{:.0f}")
     ax.set_xticks(list(x))
     ax.set_xticklabels([f"{k}\n(n={at[k]['n']})" for k in keys])
     ax.set_ylabel("Detection rate (%)")
     ax.set_ylim(0, 115)
     ax.grid(axis="x", visible=False)
-    ax.legend(loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.16))
+    ax.legend(loc="upper center", ncol=3 if has_mo else 2, bbox_to_anchor=(0.5, 1.16))
     fig.savefig(os.path.join(out, "fig_by_attack.png"))
     plt.close(fig)
 
@@ -131,9 +161,9 @@ def api_latency(lat, out):
 
 def two_datasets(public, generated, out):
     """Detection and false challenges of both methods on both datasets."""
-    names = ["Baseline (static rules)", "Proposed (learned risk model)"]
     fig, axes = plt.subplots(2, 2, figsize=(3.4, 3.3))
     for row, (m, title) in zip(axes, ((public, "Public data"), (generated, "Generated data"))):
+        names = ["Baseline (static rules)", prop_key(m)]
         n = m["test_counts"]["ato"]
         for ax, key, label in ((row[0], "detection_rate", "takeovers caught (%)"),
                                (row[1], "false_challenge_rate", "false challenges (%)")):

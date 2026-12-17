@@ -1,7 +1,12 @@
 """Experiments: baseline vs. proposed risk-adaptive authentication.
 
 E1  main comparison on the test split (model trained on warm-up period,
-    thresholds chosen on validation, metrics reported on test only)
+    thresholds chosen on validation, metrics reported on test only).
+    The proposed policy is exactly what the live service runs: the learned
+    model (its own validated threshold, not re-tuned) PLUS the hard rules (new user, impossible travel, new country,
+    new device) and the
+    account lockout (5 failed passwords in an hour -> 5 minutes). The model-only
+    and rules-only rows show what each part contributes.
 E2  ablation of the proposed score (UBA, UBA+context, learned model)
 E3  detection per attack type and per compromised account
 E4  batch scalability: throughput vs. number of users (optional --scaling)
@@ -19,13 +24,19 @@ from sklearn.metrics import roc_auc_score, roc_curve  # noqa: E402
 
 from rba import engine, envinfo, io_utils, scoring
 
-BLOCK_FCR = 0.0005     # hard-block budget: at most 0.05 % of legitimate logins blocked
-PROPOSED = "Proposed (learned risk model)"
+BLOCK_FCR = 0.0        # hard-block budget: no legitimate validation login may be blocked
+MODEL_VARIANT = "Proposed (learned risk model)"          # score variant (ablation / roc / thresholds keys)
+PROPOSED = "Proposed (model + rules)"                     # main policy = what the live service runs
+LOWFRIC = "Proposed, low-friction (model + rules)"
+MODEL_ONLY = "Proposed model only (no rules)"
+MODEL_ONLY_LF = "Proposed model only, low-friction (no rules)"
+RULES_ONLY = "Rules only"
+RULE_COLS = ["rule_new_user", "rule_impossible_travel", "rule_new_country", "rule_new_device", "locked"]
 VARIANTS = {
     "UBA only (unsupervised)": "uba",
     "UBA + context (unsupervised)": "unsupervised",
     "Learned model, unconstrained": "learned_unconstrained",
-    PROPOSED: "learned",
+    MODEL_VARIANT: "learned",
 }
 SEED = 42
 # numpy 2 + Apple Accelerate emits spurious matmul RuntimeWarnings on macOS
@@ -182,30 +193,75 @@ def evaluate(res, latency_us):
         fpr, tpr, _ = roc_curve(yt, s)
         keep = np.unique(np.linspace(0, len(fpr) - 1, min(len(fpr), 400)).astype(int))
         out["roc"][name] = {"fpr": fpr[keep].round(5).tolist(), "tpr": tpr[keep].round(5).tolist()}
-    # ---- operating points of the learned model (all thresholds from validation) ----
+    # ---- operating points (all thresholds from validation) ----
     s_val, s_test = val.learned.values, test.learned.values
+    r_val, r_test = val.rule_flag.values.astype(bool), test.rule_flag.values.astype(bool)
+    lock_test = test.locked.values.astype(bool)
     b_val_fcr = float(val[yv == 0].baseline_flag.mean())
     b_val_tpr = float(val[yv == 1].baseline_flag.mean())
-    t_iso_fcr = pick_threshold(s_val, yv, b_val_fcr)
+    t_block = out["thresholds"][MODEL_VARIANT]["block"]
+    big = np.nanmax(res.learned.values) + 1e6
+
+    # model only (ablation)
+    t_m_iso = pick_threshold(s_val, yv, b_val_fcr)
+    t_m_f1 = out["thresholds"][MODEL_VARIANT]["step_up"]
     ato_val = np.sort(s_val[yv == 1])
-    t_iso_tpr = float(ato_val[int(np.floor((1 - b_val_tpr) * len(ato_val)))])
-    t_f1 = out["thresholds"][PROPOSED]["step_up"]
-    ops = {"iso_fcr": ("Proposed, same challenge budget as baseline", t_iso_fcr),
-           "iso_detection": ("Proposed, same detection as baseline", t_iso_tpr),
-           "max_f1": ("Proposed, low-friction (max-F1)", t_f1)}
-    out["operating_points"] = {}
-    for key, (label, t) in ops.items():
-        flag = s_test >= t
+    t_m_tpr = float(ato_val[int(np.floor((1 - b_val_tpr) * len(ato_val)))])
+    # model + rules: the model keeps its own validated thresholds, the rules sit on top
+    # (same as the live handler); the threshold is NOT re-tuned for the combined policy
+    t_iso, t_f1 = t_m_iso, t_m_f1
+    auc_model = out["ablation"][MODEL_VARIANT]["auc"]
+    comb_test_score = np.where(r_test, big, s_test)
+    auc_comb = round(float(roc_auc_score(yt, comb_test_score)), 4)
+    fpr, tpr, _ = roc_curve(yt, comb_test_score)
+    keep = np.unique(np.linspace(0, len(fpr) - 1, min(len(fpr), 400)).astype(int))
+    out["roc"][PROPOSED] = {"fpr": fpr[keep].round(5).tolist(), "tpr": tpr[keep].round(5).tolist()}
+
+    def op(label, t, with_rules):
+        flag = (s_test >= t) | (r_test if with_rules else False)
+        blocked = (s_test >= t_block) | (lock_test if with_rules else False)
         acc, _ = account_detection(test, flag)
-        out["operating_points"][key] = metrics(flag, yt, {
-            "label": label, "threshold": round(t, 4), "auc": out["ablation"][PROPOSED]["auc"],
-            "account_detection": acc, "compromised_accounts": n_acc})
+        return flag, metrics(flag, yt, {
+            "label": label, "threshold": round(t, 4),
+            "auc": auc_comb if with_rules else auc_model,
+            "account_detection": acc, "compromised_accounts": n_acc,
+            "block_rate_ato": round(float(blocked[yt == 1].mean()), 4),
+            "block_rate_legit": round(float(blocked[yt == 0].mean()), 4)})
+
+    flags, out["operating_points"] = {}, {}
+    for key, (label, t, w) in {
+            "iso_fcr": ("Proposed (model + rules), same challenge budget as baseline", t_iso, True),
+            "max_f1": ("Proposed (model + rules), low-friction (max-F1)", t_f1, True),
+            "iso_fcr_model_only": ("Model only, same challenge budget as baseline", t_m_iso, False),
+            "max_f1_model_only": ("Model only, low-friction (max-F1)", t_m_f1, False),
+            "iso_detection_model_only": ("Model only, same detection as baseline", t_m_tpr, False)}.items():
+        flags[key], out["operating_points"][key] = op(label, t, w)
     out["baseline_val"] = {"fcr": round(b_val_fcr, 4), "detection": round(b_val_tpr, 4)}
-    # main proposed policy = same challenge budget as the baseline (iso-cost comparison)
+    # information only: what the rules add on the validation split (no threshold is tuned on it)
+    comb_v = (s_val >= t_iso) | r_val
+    out["rules_validation"] = {
+        "budget_fcr": round(b_val_fcr, 4),
+        "rules_alone_fcr": round(float(r_val[yv == 0].mean()), 4),
+        "rules_alone_detection": round(float(r_val[yv == 1].mean()), 4),
+        "model_only_fcr": round(float((s_val >= t_iso)[yv == 0].mean()), 4),
+        "model_only_detection": round(float((s_val >= t_iso)[yv == 1].mean()), 4),
+        "model_plus_rules_fcr": round(float(comb_v[yv == 0].mean()), 4),
+        "model_plus_rules_detection": round(float(comb_v[yv == 1].mean()), 4)}
+
+    # main table: baselines, always-MFA, proposed (model + rules), low-friction, ablations
     out["main"][PROPOSED] = out["operating_points"]["iso_fcr"]
-    out["main"]["Proposed, low-friction (max-F1)"] = out["operating_points"]["max_f1"]
-    out["thresholds"]["deployed"] = {"step_up": round(t_iso_fcr, 4),
-                                     "block": out["thresholds"][PROPOSED]["block"]}
+    out["main"][LOWFRIC] = out["operating_points"]["max_f1"]
+    out["main"][MODEL_ONLY] = out["operating_points"]["iso_fcr_model_only"]
+    out["main"][MODEL_ONLY_LF] = out["operating_points"]["max_f1_model_only"]
+    acc_r, _ = account_detection(test, r_test)
+    out["main"][RULES_ONLY] = metrics(r_test, yt, {
+        "label": "Hard rules + lockout only (no model)", "auc": None, "account_detection": acc_r,
+        "compromised_accounts": n_acc,
+        "block_rate_ato": round(float(lock_test[yt == 1].mean()), 4),
+        "block_rate_legit": round(float(lock_test[yt == 0].mean()), 4)})
+    # deployed = the model's own validated thresholds; the live handler adds the rules on top
+    out["thresholds"]["deployed"] = {"step_up": round(t_iso, 4), "block": t_block}
+    out["thresholds"]["deployed_low_friction"] = {"step_up": round(t_f1, 4), "block": t_block}
 
     # ---- per attack type ----
     for at in sorted(test[test.is_ato == 1].attack_type.unique()):
@@ -213,20 +269,52 @@ def evaluate(res, latency_us):
         out["by_attack"][at] = {
             "n": int(m.sum()),
             "baseline": round(float(test.baseline_flag.values[m].mean()), 4),
-            "proposed": round(float((s_test[m] >= t_iso_fcr).mean()), 4),
-            "proposed_low_friction": round(float((s_test[m] >= t_f1).mean()), 4),
+            "proposed": round(float(flags["iso_fcr"][m].mean()), 4),
+            "proposed_low_friction": round(float(flags["max_f1"][m].mean()), 4),
+            "proposed_model_only": round(float(flags["iso_fcr_model_only"][m].mean()), 4),
+            "rules_only": round(float(r_test[m].mean()), 4),
         }
-    t_step = t_iso_fcr
-    out["uncertainty"] = uncertainty(test, s_test >= t_iso_fcr)
+    out["uncertainty"] = uncertainty(test, flags["iso_fcr"])
+    out["uncertainty_model_only"] = uncertainty(test, flags["iso_fcr_model_only"])
 
     # ---- why legit users get challenged ----
     legit = test[test.is_ato == 0]
+    lflag = flags["iso_fcr"][(test.is_ato == 0).values]
+    pfp = legit[lflag]
+    mfp = legit[flags["iso_fcr_model_only"][(test.is_ato == 0).values]]
     bfp = legit[legit.baseline_flag == 1]
-    pfp = legit[legit.learned >= t_step]
     out["false_challenge_causes"] = {
         "baseline": {"new_country": int(bfp.new_country.sum()), "count": int(len(bfp))},
-        "proposed": {"new_country": int(pfp.new_country.sum()), "count": int(len(pfp))},
+        # a login can have several causes, so the causes may add up to more than count
+        "proposed": {"new_country": int(pfp.rule_new_country.sum()),
+                     "new_user": int(pfp.rule_new_user.sum()),
+                     "impossible_travel": int(pfp.rule_impossible_travel.sum()),
+                     "new_device": int(pfp.rule_new_device.sum()),
+                     "locked": int(pfp.locked.sum()),
+                     "model_only": int(((pfp[RULE_COLS].sum(axis=1)) == 0).sum()),
+                     "count": int(len(pfp))},
+        "proposed_model_only": {"new_country": int(mfp.new_country.sum()), "count": int(len(mfp))},
     }
+    # each rule on its own (test split): what does every rule cost and what does it catch?
+    out["rules_ablation"] = {}
+    for name, f in (("new_user", test.rule_new_user), ("new_country", test.rule_new_country),
+                    ("new_device", test.rule_new_device),
+                    ("impossible_travel", test.rule_impossible_travel), ("locked", test.locked),
+                    ("new_user + new_country", test.rule_new_user | test.rule_new_country),
+                    ("new_user + new_country + new_device",
+                     test.rule_new_user | test.rule_new_country | test.rule_new_device),
+                    ("all rules + lockout", test.rule_flag)):
+        out["rules_ablation"][name] = metrics(f.values, yt)
+    # how often each rule fires on the test split
+    ato_t = test[test.is_ato == 1]
+    out["rule_stats"] = {c: {"takeovers": int(ato_t[c].sum()), "legit": int(legit[c].sum())}
+                         for c in RULE_COLS + ["rule_flag"]}
+    out["lockout"] = {
+        "constants": {"failures": int(scoring.DEFAULT_CONFIG["context"].get("lockout_failures", 5)),
+                      "window_s": scoring.DEFAULT_CONFIG["context"]["failed_window_s"],
+                      "lock_s": int(scoring.DEFAULT_CONFIG["context"].get("lockout_s", 300))},
+        "test_locked_logins_legit": int(legit.locked.sum()),
+        "test_locked_logins_takeover": int(ato_t.locked.sum())}
     out["scoring_latency_us"] = round(latency_us, 2)
     out["test_counts"] = {"legit": int((yt == 0).sum()), "ato": int((yt == 1).sum())}
     out["val_counts"] = {"legit": int((yv == 0).sum()), "ato": int((yv == 1).sum())}
@@ -295,19 +383,26 @@ def main():
     io_utils.write_json(results, io_utils.join(a.out, "metrics.json"))
     keep = ["event_id", "ts", "user_id", "split", "is_ato", "attack_type", "history",
             "baseline_flag", "baseline_strict_flag", "uba", "unsupervised", "learned",
-            "learned_unconstrained"]
+            "learned_unconstrained"] + RULE_COLS + ["rule_flag"]
     io_utils.write_csv(res[keep], io_utils.join(a.out, "scored_logins.csv.gz"))
     # model artefacts for the online Lambda risk engine
     cfg = json.loads(json.dumps(scoring.DEFAULT_CONFIG))
-    cfg["thresholds"] = results["thresholds"]["deployed"]
+    # the live handler applies scoring.apply_rules on top of these model thresholds
+    cfg["thresholds"] = dict(results["thresholds"]["deployed"])
+    cfg["context"].setdefault("lockout_failures", 5)
+    cfg["context"].setdefault("lockout_s", 300)
+    cfg["rules"] = ["new_user", "impossible_travel", "new_country", "new_device"]
     cfg["model"] = model
     io_utils.write_json(cfg, io_utils.join(a.out, "model", "config.json"))
     io_utils.write_json(gstats, io_utils.join(a.out, "model", "global_stats.json"))
     io_utils.write_bytes(json.dumps(profiles).encode(), io_utils.join(a.out, "model", "profiles.json"))
 
-    b = results["main"]["Baseline (static rules)"]
-    p = results["main"][PROPOSED]
-    print(json.dumps({"baseline": b, "proposed": p, "timing": results["timing"]}, indent=1))
+    print(json.dumps({"baseline": results["main"]["Baseline (static rules)"],
+                      "proposed": results["main"][PROPOSED],
+                      "model_only": results["main"][MODEL_ONLY],
+                      "rules_only": results["main"][RULES_ONLY],
+                      "rules_validation": results["rules_validation"],
+                      "timing": results["timing"]}, indent=1))
 
 
 if __name__ == "__main__":

@@ -46,12 +46,15 @@ def main():
     ap.add_argument("--requests", type=int, default=300, help="requests per concurrency level")
     ap.add_argument("--levels", type=int, nargs="+", default=[1, 5, 10, 20])
     ap.add_argument("--processed", default=None, help="events.csv.gz (default: s3 processed)")
+    ap.add_argument("--url", default=None, help="base address to test (default: api_url, the load balancer); "
+                    "e.g. the CloudFront https address, the path real users take")
     a = ap.parse_args()
     out = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
     if out.get("account_type") == "vpc":  # built by infra/stack.py
         os.environ.setdefault("AWS_PROFILE", "rba")
         os.environ.setdefault("AWS_DEFAULT_REGION", out["region"])
-    url = out["api_url"].rstrip("/") + "/login-risk"
+    base = (a.url or out["api_url"]).rstrip("/")
+    url = base + "/login-risk"
     src = a.processed or f"s3://{out['bucket']}/processed/events.csv.gz"
     from rba import io_utils
     df = io_utils.read_csv(src, dtype={"asn": str, "hour_bin": str, "user_id": str})
@@ -88,7 +91,7 @@ def main():
                "throughput_rps": round(len(ok) / wall, 1), "decisions": dec}
         levels.append(row)
         print(json.dumps(row), flush=True)
-    result = {"api_url": out["api_url"], "region": out["region"],
+    result = {"api_url": base, "region": out["region"],
               "measured": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "levels": levels}
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
     with open(os.path.join(ROOT, "results", "api_latency.json"), "w") as f:

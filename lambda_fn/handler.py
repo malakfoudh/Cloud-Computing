@@ -128,7 +128,7 @@ def _ip_fanout(ip, user_id, now, window):
 
 
 def _event_from_body(b, now):
-    ts = int(b.get("ts", now))
+    ts = int(now)  # server time only: a client-supplied "ts" is ignored
     return {
         "user_id": str(b["user_id"]), "ts": ts, "ip": str(b["ip"]),
         "asn": str(b.get("asn", "unknown")), "country": str(b.get("country", "unknown")),
@@ -141,50 +141,99 @@ def _event_from_body(b, now):
     }
 
 
+def _lockout_cfg(cfg):
+    c = cfg["context"]
+    return int(c.get("lockout_failures", 5)), int(c.get("lockout_s", 300))
+
+
+def _retry_after(prof, now):
+    return max(0, int(prof.get("locked_until", 0) - now))
+
+
+def lock_status(user_id):
+    """{"locked": bool, "retry_after_s": int} for an account, using server time."""
+    retry = _retry_after(_get_profile(str(user_id)), time.time())
+    return {"locked": retry > 0, "retry_after_s": retry}
+
+
 def login_risk(b):
     t0 = time.time()
     cfg, g = _load_model()
     now = time.time()
     ev = _event_from_body(b, now)
     prof = _get_profile(ev["user_id"])
+    event_id = str(uuid.uuid4())
+
+    retry = _retry_after(prof, now)
+    if retry > 0:  # locked after too many failed passwords: no scoring, no learning
+        _state.put_event(event_id, {
+            "user_id": ev["user_id"], "ts": ev["ts"], "decision": "BLOCK", "score": "0",
+            "reasons": json.dumps(["account_locked"]), "event": json.dumps(ev)}, int(now + 30 * 86400))
+        print(json.dumps({"type": "decision", "user_id": ev["user_id"], "decision": "BLOCK",
+                          "reasons": ["account_locked"]}))
+        return {
+            "event_id": event_id, "decision": "BLOCK", "risk": 100.0, "score": None,
+            "thresholds": cfg["thresholds"], "history_logins": prof["n"],
+            "reasons": ["account_locked"], "retry_after_s": retry,
+            "signals": {"features": {}, "context": {}},
+            "server_ms": round(1000 * (time.time() - t0), 1),
+            "cold_start_model_load_ms": _model.get("load_ms"),
+        }
+
     window = cfg["context"]["ip_fanout_window_s"]
     fanout = _ip_fanout(ev["ip"], ev["user_id"], ev["ts"], window)
     fails = [t for t in prof.get("fails", []) if t >= ev["ts"] - cfg["context"]["failed_window_s"]]
     score, detail = scoring.risk_score(ev, prof, g, fanout, len(fails), cfg)
     decision = scoring.decide(score, cfg["thresholds"])
-    event_id = str(uuid.uuid4())
+    decision, reasons = scoring.apply_rules(decision, ev, prof, detail["context"])
 
     if decision == "ALLOW":
         prof["fails"] = []
+        prof.pop("locked_until", None)
         scoring.update_profile(prof, ev, cfg)
         _put_profile(ev["user_id"], prof)
     _state.put_event(event_id, {
         "user_id": ev["user_id"], "ts": ev["ts"], "decision": decision,
-        "score": str(round(score, 4)), "event": json.dumps(ev)}, int(now + 30 * 86400))
+        "score": str(round(score, 4)), "reasons": json.dumps(reasons),
+        "event": json.dumps(ev)}, int(now + 30 * 86400))
     out = {
         "event_id": event_id, "decision": decision,
         "risk": scoring.risk_percent(score, cfg["thresholds"]),
         "score": round(score, 3), "thresholds": cfg["thresholds"],
-        "history_logins": prof["n"],
+        "history_logins": prof["n"], "reasons": reasons,
         "signals": {"features": detail["features"], "context": detail["context"]},
         "server_ms": round(1000 * (time.time() - t0), 1),
         "cold_start_model_load_ms": _model.get("load_ms"),
     }
     print(json.dumps({"type": "decision", "user_id": ev["user_id"], "decision": decision,
-                      "score": out["score"], "server_ms": out["server_ms"]}))  # -> CloudWatch
+                      "reasons": reasons, "score": out["score"],
+                      "server_ms": out["server_ms"]}))  # -> CloudWatch
     return out
 
 
 def login_failed(b):
     cfg, _ = _load_model()
-    prof = _get_profile(str(b["user_id"]))
-    now = int(b.get("ts", time.time()))
+    user_id = str(b["user_id"])
+    prof = _get_profile(user_id)
+    now = int(time.time())  # server time only
+    retry = _retry_after(prof, now)
+    if retry > 0:
+        return {"recorded": False, "locked": True, "retry_after_s": retry}
+    max_fails, lock_s = _lockout_cfg(cfg)
     keep = now - cfg["context"]["failed_window_s"]
     prof["fails"] = [t for t in prof.get("fails", []) if t >= keep] + [now]
-    _put_profile(str(b["user_id"]), prof)
+    recent = len(prof["fails"])
+    locked = recent >= max_fails
+    if locked:
+        prof["locked_until"] = now + lock_s
+        prof["fails"] = []
+    else:
+        prof.pop("locked_until", None)
+    _put_profile(user_id, prof)
     if b.get("ip"):
-        _ip_fanout(str(b["ip"]), str(b["user_id"]), now, cfg["context"]["ip_fanout_window_s"])
-    return {"recorded": True, "recent_failures": len(prof["fails"])}
+        _ip_fanout(str(b["ip"]), user_id, now, cfg["context"]["ip_fanout_window_s"])
+    return {"recorded": True, "recent_failures": recent, "locked": locked,
+            "retry_after_s": lock_s if locked else 0}
 
 
 def mfa_verified(b):

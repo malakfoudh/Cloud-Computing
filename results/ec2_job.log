@@ -1,9 +1,9 @@
 ++ date -u
-+ echo 'job run-20261217-135133 start Thu Dec 17 11:51:44 UTC 2026'
-job run-20261217-135133 start Thu Dec 17 11:51:44 UTC 2026
++ echo 'job run-20261218-000710 start Thu Dec 17 22:07:22 UTC 2026'
+job run-20261218-000710 start Thu Dec 17 22:07:22 UTC 2026
 + dnf install -y python3.11 python3.11-pip unzip
-Amazon Linux 2023 repository                     86 MB/s |  95 MB     00:01    
-Amazon Linux 2023 Kernel Livepatch repository   1.1 MB/s | 122 kB     00:00    
+Amazon Linux 2023 repository                     83 MB/s |  96 MB     00:01    
+Amazon Linux 2023 Kernel Livepatch repository   1.2 MB/s | 122 kB     00:00    
 Package unzip-6.0-68.amzn2023.0.2.x86_64 is already installed.
 Dependencies resolved.
 ================================================================================
@@ -28,16 +28,16 @@ Install  8 Packages
 Total download size: 16 M
 Installed size: 68 M
 Downloading Packages:
-(1/8): libxcrypt-compat-4.4.33-7.amzn2023.x86_6 3.1 MB/s |  92 kB     00:00    
-(2/8): python3.11-3.11.18-1.amzn2023.0.2.x86_64 954 kB/s |  28 kB     00:00    
-(3/8): mpdecimal-2.5.1-3.amzn2023.0.3.x86_64.rp 2.3 MB/s | 101 kB     00:00    
+(1/8): python3.11-3.11.18-1.amzn2023.0.2.x86_64 1.0 MB/s |  28 kB     00:00    
+(2/8): libxcrypt-compat-4.4.33-7.amzn2023.x86_6 2.8 MB/s |  92 kB     00:00    
+(3/8): mpdecimal-2.5.1-3.amzn2023.0.3.x86_64.rp 2.5 MB/s | 101 kB     00:00    
 (4/8): python3.11-pip-22.3.1-2.amzn2023.0.15.no  61 MB/s | 2.8 MB     00:00    
-(5/8): python3.11-pip-wheel-22.3.1-2.amzn2023.0  32 MB/s | 1.4 MB     00:00    
-(6/8): python3.11-setuptools-65.5.1-2.amzn2023.  40 MB/s | 1.5 MB     00:00    
-(7/8): python3.11-setuptools-wheel-65.5.1-2.amz  22 MB/s | 717 kB     00:00    
+(5/8): python3.11-pip-wheel-22.3.1-2.amzn2023.0  34 MB/s | 1.4 MB     00:00    
+(6/8): python3.11-setuptools-65.5.1-2.amzn2023.  49 MB/s | 1.5 MB     00:00    
+(7/8): python3.11-setuptools-wheel-65.5.1-2.amz  25 MB/s | 717 kB     00:00    
 (8/8): python3.11-libs-3.11.18-1.amzn2023.0.2.x  80 MB/s | 9.7 MB     00:00    
 --------------------------------------------------------------------------------
-Total                                            81 MB/s |  16 MB     00:00     
+Total                                            83 MB/s |  16 MB     00:00     
 Running transaction check
 Transaction check succeeded.
 Running transaction test
@@ -74,7 +74,7 @@ Installed:
 
 Complete!
 + dnf install -y amazon-cloudwatch-agent
-Last metadata expiration check: 0:00:06 ago on Thu Dec 17 11:52:02 2026.
+Last metadata expiration check: 0:00:06 ago on Thu Dec 17 22:07:42 2026.
 Dependencies resolved.
 ================================================================================
  Package                   Arch     Version                 Repository     Size
@@ -89,9 +89,9 @@ Install  1 Package
 Total download size: 80 M
 Installed size: 281 M
 Downloading Packages:
-amazon-cloudwatch-agent-1.300075.0-1.amzn2023.x  80 MB/s |  80 MB     00:00    
+amazon-cloudwatch-agent-1.300075.0-1.amzn2023.x  81 MB/s |  80 MB     00:00    
 --------------------------------------------------------------------------------
-Total                                            76 MB/s |  80 MB     00:01     
+Total                                            77 MB/s |  80 MB     00:01     
 Running transaction check
 Transaction check succeeded.
 Running transaction test
@@ -118,11 +118,11 @@ Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with argu
 D! [EC2] Found active network interface
 Start configuration validation...
 Starting config-translator, this will map back to a call to amazon-cloudwatch-agent
-Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-translator -input /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -input-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -output /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml -mode ec2 -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default]2026/12/17 11:52:14 Reading json config file path: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d/file_cwagent.json.tmp ...
-2026/12/17 11:52:14 I! Valid Json input schema.
+Executing /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent with arguments: [config-translator -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml -multi-config default -input /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -input-dir /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d -output /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml -mode ec2]2026/12/17 22:07:55 Reading json config file path: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.d/file_cwagent.json.tmp ...
+2026/12/17 22:07:55 I! Valid Json input schema.
 I! Trying to detect region from ec2
 D! [EC2] Found active network interface
-2026/12/17 11:52:14 Configuration validation first phase succeeded
+2026/12/17 22:07:55 Configuration validation first phase succeeded
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent -schematest -config /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.toml
 Configuration validation second phase succeeded
 Configuration validation succeeded
@@ -131,7 +131,7 @@ Created symlink /etc/systemd/system/multi-user.target.wants/amazon-cloudwatch-ag
 + mkdir -p /opt/rba
 + cd /opt/rba
 + aws s3 cp s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip .
-Completed 22.7 KiB/22.7 KiB (326.6 KiB/s) with 1 file(s) remainingdownload: s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip to ./rba_code.zip
+Completed 33.1 KiB/33.1 KiB (468.7 KiB/s) with 1 file(s) remainingdownload: s3://rba-zt-152029016761-eu-north-1/code/rba_code.zip to ./rba_code.zip
 + unzip -o rba_code.zip
 Archive:  rba_code.zip
   inflating: rba/preprocess.py       
@@ -142,26 +142,29 @@ Archive:  rba_code.zip
   inflating: rba/experiments.py      
   inflating: rba/generate_data.py    
   inflating: rba/pipeline.py         
+  inflating: rba/significance.py     
   inflating: rba/envinfo.py          
   inflating: rba/io_utils.py         
+  inflating: rba/rule_candidates.py  
+  inflating: rba/fetch_real.py       
   inflating: requirements-job.txt    
 + python3.11 -m venv venv
 + venv/bin/pip install --quiet -r requirements-job.txt
 
 [notice] A new release of pip available: 22.3.1 -> 26.3.1
 [notice] To update, run: python3.11 -m pip install --upgrade pip
-+ venv/bin/python -m rba.pipeline --bucket rba-zt-152029016761-eu-north-1 --run-id run-20261217-135133 --users 3000 --days 120 --seed 42 --extra-seeds 1 2 3 4 --scaling
++ venv/bin/python -u -m rba.pipeline --bucket rba-zt-152029016761-eu-north-1 --run-id run-20261218-000710 --users 3000 --days 120 --seed 42 --extra-seeds 1 2 3 4 --scaling
 
 === generate ===
 wrote 414,731 login attempts (1054 account-takeover logins) -> s3://rba-zt-152029016761-eu-north-1/raw/logins.csv.gz
 
 === preprocess ===
-processed 414,728 events in 4.07 s -> s3://rba-zt-152029016761-eu-north-1/processed
+processed 414,728 events in 4.0 s -> s3://rba-zt-152029016761-eu-north-1/processed
 
 === experiments ===
-  scaling 0.25: 100,600 events in 3.04s
-  scaling  0.5: 203,794 events in 6.74s
-  scaling  1.0: 414,728 events in 13.88s
+  scaling 0.25: 100,600 events in 3.76s
+  scaling  0.5: 203,794 events in 7.79s
+  scaling  1.0: 414,728 events in 16.34s
 {
  "baseline": {
   "TP": 235,
@@ -178,6 +181,24 @@ processed 414,728 events in 4.07 s -> s3://rba-zt-152029016761-eu-north-1/proces
   "compromised_accounts": 123
  },
  "proposed": {
+  "TP": 248,
+  "FP": 946,
+  "FN": 8,
+  "TN": 77170,
+  "detection_rate": 0.9688,
+  "false_challenge_rate": 0.0121,
+  "precision": 0.2077,
+  "f1": 0.3421,
+  "challenge_rate": 0.0152,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 3.6635,
+  "auc": 0.9924,
+  "account_detection": 0.9593,
+  "compromised_accounts": 123,
+  "block_rate_ato": 0.5312,
+  "block_rate_legit": 0.0
+ },
+ "model_only": {
   "TP": 239,
   "FP": 383,
   "FN": 17,
@@ -187,19 +208,47 @@ processed 414,728 events in 4.07 s -> s3://rba-zt-152029016761-eu-north-1/proces
   "precision": 0.3842,
   "f1": 0.5444,
   "challenge_rate": 0.0079,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 3.6635,
   "auc": 0.9966,
   "account_detection": 0.9431,
-  "compromised_accounts": 123
+  "compromised_accounts": 123,
+  "block_rate_ato": 0.5312,
+  "block_rate_legit": 0.0
+ },
+ "rules_only": {
+  "TP": 237,
+  "FP": 742,
+  "FN": 19,
+  "TN": 77374,
+  "detection_rate": 0.9258,
+  "false_challenge_rate": 0.0095,
+  "precision": 0.2421,
+  "f1": 0.3838,
+  "challenge_rate": 0.0125,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.9106,
+  "compromised_accounts": 123,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0
+ },
+ "rules_validation": {
+  "budget_fcr": 0.0055,
+  "rules_alone_fcr": 0.0105,
+  "rules_alone_detection": 0.8299,
+  "model_only_fcr": 0.0055,
+  "model_only_detection": 0.8351,
+  "model_plus_rules_fcr": 0.013,
+  "model_plus_rules_detection": 0.8918
  },
  "timing": {
-  "load_s": 1.36,
-  "stream_s": 14.16,
-  "train_s": 0.702,
+  "load_s": 1.43,
+  "stream_s": 16.25,
+  "train_s": 0.784,
   "events": 414728,
-  "events_per_s": 29297.7,
-  "total_s": 42.13
+  "events_per_s": 25528.3,
+  "total_s": 48.99
  }
 }
 
@@ -209,7 +258,7 @@ wrote 393,305 login attempts (1023 account-takeover logins) -> s3://rba-zt-15202
 === seed 1: preprocess ===
 /opt/rba/rba/io_utils.py:38: DtypeWarning: Columns (16) have mixed types. Specify dtype option on import or set low_memory=False.
   return pd.read_csv(io.BytesIO(read_bytes(path)), compression=comp, **kw)
-processed 393,302 events in 3.89 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed
+processed 393,302 events in 3.77 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed
 
 === seed 1: experiments ===
 /opt/rba/rba/io_utils.py:38: DtypeWarning: Columns (16) have mixed types. Specify dtype option on import or set low_memory=False.
@@ -230,6 +279,24 @@ processed 393,302 events in 3.89 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "compromised_accounts": 108
  },
  "proposed": {
+  "TP": 235,
+  "FP": 744,
+  "FN": 27,
+  "TN": 73617,
+  "detection_rate": 0.8969,
+  "false_challenge_rate": 0.01,
+  "precision": 0.24,
+  "f1": 0.3787,
+  "challenge_rate": 0.0131,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 3.1993,
+  "auc": 0.989,
+  "account_detection": 0.9352,
+  "compromised_accounts": 108,
+  "block_rate_ato": 0.229,
+  "block_rate_legit": 0.0
+ },
+ "model_only": {
   "TP": 229,
   "FP": 342,
   "FN": 33,
@@ -239,19 +306,47 @@ processed 393,302 events in 3.89 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "precision": 0.4011,
   "f1": 0.5498,
   "challenge_rate": 0.0077,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 3.1993,
   "auc": 0.9926,
   "account_detection": 0.9074,
-  "compromised_accounts": 108
+  "compromised_accounts": 108,
+  "block_rate_ato": 0.229,
+  "block_rate_legit": 0.0
+ },
+ "rules_only": {
+  "TP": 214,
+  "FP": 583,
+  "FN": 48,
+  "TN": 73778,
+  "detection_rate": 0.8168,
+  "false_challenge_rate": 0.0078,
+  "precision": 0.2685,
+  "f1": 0.4042,
+  "challenge_rate": 0.0107,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.8704,
+  "compromised_accounts": 108,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0
+ },
+ "rules_validation": {
+  "budget_fcr": 0.0065,
+  "rules_alone_fcr": 0.0096,
+  "rules_alone_detection": 0.8718,
+  "model_only_fcr": 0.0065,
+  "model_only_detection": 0.9179,
+  "model_plus_rules_fcr": 0.0125,
+  "model_plus_rules_detection": 0.9436
  },
  "timing": {
-  "load_s": 1.33,
-  "stream_s": 12.87,
-  "train_s": 0.658,
+  "load_s": 1.38,
+  "stream_s": 15.48,
+  "train_s": 0.793,
   "events": 393302,
-  "events_per_s": 30570.7,
-  "total_s": 17.46
+  "events_per_s": 25413.7,
+  "total_s": 20.32
  }
 }
 
@@ -259,7 +354,7 @@ processed 393,302 events in 3.89 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
 wrote 402,221 login attempts (961 account-takeover logins) -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/raw.csv.gz
 
 === seed 2: preprocess ===
-processed 402,220 events in 3.98 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed
+processed 402,220 events in 4.15 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed
 
 === seed 2: experiments ===
 {
@@ -278,6 +373,24 @@ processed 402,220 events in 3.98 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "compromised_accounts": 95
  },
  "proposed": {
+  "TP": 224,
+  "FP": 984,
+  "FN": 3,
+  "TN": 74904,
+  "detection_rate": 0.9868,
+  "false_challenge_rate": 0.013,
+  "precision": 0.1854,
+  "f1": 0.3122,
+  "challenge_rate": 0.0159,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 3.628,
+  "auc": 0.9946,
+  "account_detection": 0.9895,
+  "compromised_accounts": 95,
+  "block_rate_ato": 0.326,
+  "block_rate_legit": 0.0
+ },
+ "model_only": {
   "TP": 214,
   "FP": 371,
   "FN": 13,
@@ -287,19 +400,47 @@ processed 402,220 events in 3.98 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "precision": 0.3658,
   "f1": 0.5271,
   "challenge_rate": 0.0077,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 3.628,
   "auc": 0.9988,
   "account_detection": 0.9579,
-  "compromised_accounts": 95
+  "compromised_accounts": 95,
+  "block_rate_ato": 0.326,
+  "block_rate_legit": 0.0
+ },
+ "rules_only": {
+  "TP": 217,
+  "FP": 772,
+  "FN": 10,
+  "TN": 75116,
+  "detection_rate": 0.9559,
+  "false_challenge_rate": 0.0102,
+  "precision": 0.2194,
+  "f1": 0.3569,
+  "challenge_rate": 0.013,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.9474,
+  "compromised_accounts": 95,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0
+ },
+ "rules_validation": {
+  "budget_fcr": 0.0056,
+  "rules_alone_fcr": 0.0113,
+  "rules_alone_detection": 0.9118,
+  "model_only_fcr": 0.0056,
+  "model_only_detection": 0.9622,
+  "model_plus_rules_fcr": 0.0137,
+  "model_plus_rules_detection": 0.9664
  },
  "timing": {
-  "load_s": 1.35,
-  "stream_s": 13.24,
-  "train_s": 0.523,
+  "load_s": 1.39,
+  "stream_s": 15.64,
+  "train_s": 0.475,
   "events": 402220,
-  "events_per_s": 30384.6,
-  "total_s": 17.2
+  "events_per_s": 25716.7,
+  "total_s": 19.66
  }
 }
 
@@ -307,7 +448,7 @@ processed 402,220 events in 3.98 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
 wrote 398,391 login attempts (977 account-takeover logins) -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/raw.csv.gz
 
 === seed 3: preprocess ===
-processed 398,387 events in 3.99 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed
+processed 398,387 events in 4.15 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed
 
 === seed 3: experiments ===
 {
@@ -326,6 +467,24 @@ processed 398,387 events in 3.99 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "compromised_accounts": 120
  },
  "proposed": {
+  "TP": 283,
+  "FP": 744,
+  "FN": 11,
+  "TN": 74481,
+  "detection_rate": 0.9626,
+  "false_challenge_rate": 0.0099,
+  "precision": 0.2756,
+  "f1": 0.4285,
+  "challenge_rate": 0.0136,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 3.2632,
+  "auc": 0.9949,
+  "account_detection": 0.9667,
+  "compromised_accounts": 120,
+  "block_rate_ato": 0.3844,
+  "block_rate_legit": 0.0
+ },
+ "model_only": {
   "TP": 281,
   "FP": 359,
   "FN": 13,
@@ -335,19 +494,47 @@ processed 398,387 events in 3.99 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "precision": 0.4391,
   "f1": 0.6017,
   "challenge_rate": 0.0085,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 3.2632,
   "auc": 0.9983,
   "account_detection": 0.9583,
-  "compromised_accounts": 120
+  "compromised_accounts": 120,
+  "block_rate_ato": 0.3844,
+  "block_rate_legit": 0.0
+ },
+ "rules_only": {
+  "TP": 271,
+  "FP": 551,
+  "FN": 23,
+  "TN": 74674,
+  "detection_rate": 0.9218,
+  "false_challenge_rate": 0.0073,
+  "precision": 0.3297,
+  "f1": 0.4857,
+  "challenge_rate": 0.0109,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.9083,
+  "compromised_accounts": 120,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0
+ },
+ "rules_validation": {
+  "budget_fcr": 0.0057,
+  "rules_alone_fcr": 0.0092,
+  "rules_alone_detection": 0.7172,
+  "model_only_fcr": 0.0057,
+  "model_only_detection": 0.7778,
+  "model_plus_rules_fcr": 0.0117,
+  "model_plus_rules_detection": 0.8384
  },
  "timing": {
-  "load_s": 1.34,
-  "stream_s": 13.24,
-  "train_s": 0.635,
+  "load_s": 1.37,
+  "stream_s": 15.31,
+  "train_s": 0.717,
   "events": 398387,
-  "events_per_s": 30093.9,
-  "total_s": 16.74
+  "events_per_s": 26026.6,
+  "total_s": 19.18
  }
 }
 
@@ -355,7 +542,7 @@ processed 398,387 events in 3.99 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
 wrote 404,648 login attempts (1006 account-takeover logins) -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/raw.csv.gz
 
 === seed 4: preprocess ===
-processed 404,645 events in 4.02 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed
+processed 404,645 events in 4.15 s -> s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed
 
 === seed 4: experiments ===
 {
@@ -374,6 +561,24 @@ processed 404,645 events in 4.02 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "compromised_accounts": 85
  },
  "proposed": {
+  "TP": 183,
+  "FP": 954,
+  "FN": 16,
+  "TN": 75000,
+  "detection_rate": 0.9196,
+  "false_challenge_rate": 0.0126,
+  "precision": 0.1609,
+  "f1": 0.274,
+  "challenge_rate": 0.0149,
+  "label": "Proposed (model + rules), same challenge budget as baseline",
+  "threshold": 3.2623,
+  "auc": 0.991,
+  "account_detection": 0.9529,
+  "compromised_accounts": 85,
+  "block_rate_ato": 0.3266,
+  "block_rate_legit": 0.0
+ },
+ "model_only": {
   "TP": 181,
   "FP": 416,
   "FN": 18,
@@ -383,120 +588,149 @@ processed 404,645 events in 4.02 s -> s3://rba-zt-152029016761-eu-north-1/seeds/
   "precision": 0.3032,
   "f1": 0.4548,
   "challenge_rate": 0.0078,
-  "label": "Proposed, same challenge budget as baseline",
+  "label": "Model only, same challenge budget as baseline",
   "threshold": 3.2623,
   "auc": 0.9961,
   "account_detection": 0.9529,
-  "compromised_accounts": 85
+  "compromised_accounts": 85,
+  "block_rate_ato": 0.3266,
+  "block_rate_legit": 0.0
+ },
+ "rules_only": {
+  "TP": 164,
+  "FP": 798,
+  "FN": 35,
+  "TN": 75156,
+  "detection_rate": 0.8241,
+  "false_challenge_rate": 0.0105,
+  "precision": 0.1705,
+  "f1": 0.2825,
+  "challenge_rate": 0.0126,
+  "label": "Hard rules + lockout only (no model)",
+  "auc": null,
+  "account_detection": 0.8588,
+  "compromised_accounts": 85,
+  "block_rate_ato": 0.0,
+  "block_rate_legit": 0.0
+ },
+ "rules_validation": {
+  "budget_fcr": 0.0058,
+  "rules_alone_fcr": 0.011,
+  "rules_alone_detection": 0.8442,
+  "model_only_fcr": 0.0058,
+  "model_only_detection": 0.9058,
+  "model_plus_rules_fcr": 0.0128,
+  "model_plus_rules_detection": 0.9167
  },
  "timing": {
-  "load_s": 1.36,
-  "stream_s": 13.52,
-  "train_s": 0.72,
+  "load_s": 1.43,
+  "stream_s": 15.72,
+  "train_s": 1.034,
   "events": 404645,
-  "events_per_s": 29930.0,
-  "total_s": 18.05
+  "events_per_s": 25733.4,
+  "total_s": 20.39
  }
 }
 
 === figures ===
 figures -> results/figures
 
-uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/run-20261217-135133
+uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/run-20261218-000710
 {
- "run_id": "run-20261217-135133",
- "total_seconds": 246.92,
+ "run_id": "run-20261218-000710",
+ "total_seconds": 278.75,
  "steps": [
   {
    "step": "generate",
-   "seconds": 10.09,
+   "seconds": 10.5,
    "cmd": "rba.generate_data --users 3000 --days 120 --seed 42 --out s3://rba-zt-152029016761-eu-north-1/raw/logins.csv.gz"
   },
   {
    "step": "preprocess",
-   "seconds": 9.64,
+   "seconds": 9.82,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/raw/logins.csv.gz --out s3://rba-zt-152029016761-eu-north-1/processed"
   },
   {
    "step": "experiments",
-   "seconds": 50.0,
+   "seconds": 59.2,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/processed --out results --scaling"
   },
   {
    "step": "seed 1: generate",
-   "seconds": 9.58,
+   "seconds": 9.61,
    "cmd": "rba.generate_data --users 3000 --days 120 --seed 1 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/raw.csv.gz"
   },
   {
    "step": "seed 1: preprocess",
-   "seconds": 9.32,
+   "seconds": 9.35,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed"
   },
   {
    "step": "seed 1: experiments",
-   "seconds": 24.9,
+   "seconds": 30.15,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed --out results/seeds/seed-1"
   },
   {
    "step": "seed 2: generate",
-   "seconds": 9.67,
+   "seconds": 10.19,
    "cmd": "rba.generate_data --users 3000 --days 120 --seed 2 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/raw.csv.gz"
   },
   {
    "step": "seed 2: preprocess",
-   "seconds": 9.43,
+   "seconds": 9.82,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed"
   },
   {
    "step": "seed 2: experiments",
-   "seconds": 24.84,
+   "seconds": 29.63,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed --out results/seeds/seed-2"
   },
   {
    "step": "seed 3: generate",
-   "seconds": 9.75,
+   "seconds": 10.08,
    "cmd": "rba.generate_data --users 3000 --days 120 --seed 3 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/raw.csv.gz"
   },
   {
    "step": "seed 3: preprocess",
-   "seconds": 9.43,
+   "seconds": 9.83,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed"
   },
   {
    "step": "seed 3: experiments",
-   "seconds": 24.43,
+   "seconds": 29.03,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed --out results/seeds/seed-3"
   },
   {
    "step": "seed 4: generate",
-   "seconds": 9.89,
+   "seconds": 10.33,
    "cmd": "rba.generate_data --users 3000 --days 120 --seed 4 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/raw.csv.gz"
   },
   {
    "step": "seed 4: preprocess",
-   "seconds": 9.53,
+   "seconds": 9.88,
    "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed"
   },
   {
    "step": "seed 4: experiments",
-   "seconds": 25.62,
+   "seconds": 30.46,
    "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed --out results/seeds/seed-4"
   },
   {
    "step": "figures",
-   "seconds": 0.81,
+   "seconds": 0.87,
    "cmd": "rba.plots --results results"
   }
  ],
  "args": {
   "bucket": "rba-zt-152029016761-eu-north-1",
   "local": false,
-  "run_id": "run-20261217-135133",
+  "run_id": "run-20261218-000710",
   "users": 3000,
   "days": 120,
   "seed": 42,
   "scaling": true,
   "skip_generate": false,
+  "real": false,
   "extra_seeds": [
    1,
    2,
@@ -504,10 +738,10 @@ uploaded results -> s3://rba-zt-152029016761-eu-north-1/results/run-20261217-135
    4
   ]
  },
- "started": "2026-12-17T11:52:36Z"
+ "started": "2026-12-17T22:08:17Z"
 }
 ++ date -u
-+ echo 'job run-20261217-135133 done Thu Dec 17 11:57:00 UTC 2026'
-job run-20261217-135133 done Thu Dec 17 11:57:00 UTC 2026
++ echo 'job run-20261218-000710 done Thu Dec 17 22:13:13 UTC 2026'
+job run-20261218-000710 done Thu Dec 17 22:13:13 UTC 2026
 + finish
-+ aws s3 cp /var/log/rba-job.log s3://rba-zt-152029016761-eu-north-1/results/run-20261217-135133/ec2_job.log
++ aws s3 cp /var/log/rba-job.log s3://rba-zt-152029016761-eu-north-1/results/run-20261218-000710/ec2_job.log

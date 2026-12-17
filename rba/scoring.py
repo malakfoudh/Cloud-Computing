@@ -181,11 +181,52 @@ def decide(score, thresholds):
     return "ALLOW"
 
 
+DECISION_ORDER = {"ALLOW": 0, "STEP_UP": 1, "BLOCK": 2}
+
+
+def apply_rules(decision, event, profile, ctx):
+    """Hard rules that can only RAISE the model decision, never lower it.
+
+    Returns (decision, reasons); reasons = codes of every rule that fired:
+      new_user           profile has no history          -> at least STEP_UP
+      impossible_travel  travel speed over the limit     -> at least STEP_UP
+      new_country        country never seen for account  -> at least STEP_UP
+      new_device         browser family or OS never seen -> at least STEP_UP
+    """
+    reasons = []
+    if profile["n"] == 0:
+        reasons.append("new_user")
+    if ctx.get("impossible_travel", 0) > 0:
+        reasons.append("impossible_travel")
+    if profile["n"] > 0 and event["country"] not in profile["counts"].get("country", {}):
+        reasons.append("new_country")
+    if is_new_device(event, profile):
+        reasons.append("new_device")
+    floor = "STEP_UP" if reasons else "ALLOW"
+    if DECISION_ORDER[floor] > DECISION_ORDER[decision]:
+        decision = floor
+    return decision, reasons
+
+
 def risk_percent(score, thresholds):
     """Human-friendly 0-100 risk value for dashboards (50 == step-up threshold)."""
     s0 = thresholds["step_up"]
     scale = max((thresholds["block"] - s0) / 3.0, 1e-6)
     return round(100.0 / (1.0 + math.exp(-(score - s0) / scale)), 1)
+
+
+def is_new_device(event, profile):
+    """Device = browser family (version ignored) + OS, never seen for this account.
+
+    Shared by the baseline rule and the proposed hard rule `new_device`, so both
+    use exactly the same device definition. Accounts without history are not
+    "new device" (they are handled by new_user).
+    """
+    if profile["n"] == 0:
+        return False
+    families = {browser_family(b) for b in profile["counts"].get("browser", {})}
+    oses = profile["counts"].get("os", {})
+    return browser_family(event["browser"]) not in families or event["os"] not in oses
 
 
 def baseline_rule(event, profile):
@@ -197,12 +238,8 @@ def baseline_rule(event, profile):
     """
     if profile["n"] == 0:
         return True
-    countries = profile["counts"].get("country", {})
-    families = {browser_family(b) for b in profile["counts"].get("browser", {})}
-    oses = profile["counts"].get("os", {})
-    new_country = event["country"] not in countries
-    new_device = browser_family(event["browser"]) not in families or event["os"] not in oses
-    return new_country or new_device
+    new_country = event["country"] not in profile["counts"].get("country", {})
+    return new_country or is_new_device(event, profile)
 
 
 def baseline_rule_strict(event, profile):

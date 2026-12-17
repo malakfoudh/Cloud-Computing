@@ -41,8 +41,9 @@ def seed_runs(a, root, log):
             step(f"seed {seed}: preprocess", ["rba.preprocess", "--raw", raw, "--out", proc], log)
             step(f"seed {seed}: experiments", ["rba.experiments", "--processed", proc, "--out", res_dir], log)
         m = io_utils.read_json(io_utils.join(res_dir, "metrics.json"))
-        b, p = m["main"]["Baseline (static rules)"], m["main"]["Proposed (learned risk model)"]
-        lf = m["main"]["Proposed, low-friction (max-F1)"]
+        b, p = m["main"]["Baseline (static rules)"], m["main"]["Proposed (model + rules)"]
+        lf = m["main"]["Proposed, low-friction (model + rules)"]
+        mo, ro = m["main"]["Proposed model only (no rules)"], m["main"]["Rules only"]
         rows.append({"seed": seed, "test_ato": m["test_counts"]["ato"],
                      "baseline_detection": b["detection_rate"], "baseline_fcr": b["false_challenge_rate"],
                      "baseline_f1": b["f1"], "proposed_detection": p["detection_rate"],
@@ -50,7 +51,10 @@ def seed_runs(a, root, log):
                      "proposed_account_detection": p["account_detection"],
                      "baseline_account_detection": b["account_detection"],
                      "lowfriction_detection": lf["detection_rate"], "lowfriction_fcr": lf["false_challenge_rate"],
-                     "lowfriction_f1": lf["f1"], "auc": m["ablation"]["Proposed (learned risk model)"]["auc"]})
+                     "lowfriction_f1": lf["f1"], "auc": m["ablation"]["Proposed (learned risk model)"]["auc"],
+                     "modelonly_detection": mo["detection_rate"], "modelonly_fcr": mo["false_challenge_rate"],
+                     "modelonly_f1": mo["f1"], "rulesonly_detection": ro["detection_rate"],
+                     "rulesonly_fcr": ro["false_challenge_rate"], "rulesonly_f1": ro["f1"]})
     keys = [k for k in rows[0] if k not in ("seed",)]
     agg = {k: {"mean": round(statistics.mean(r[k] for r in rows), 4),
                "std": round(statistics.stdev(r[k] for r in rows), 4) if len(rows) > 1 else 0.0}

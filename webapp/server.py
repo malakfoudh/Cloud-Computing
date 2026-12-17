@@ -3,19 +3,36 @@
 Serves the demo page and the decision API (same code as lambda_fn/handler.py and rba/scoring.py).
   GET /            demo page            GET /health         load balancer health check
   POST /login-risk, /login-failed, /mfa-verified           see handler.py
+  GET /site        sign-up and login demo site (HTTPS through CloudFront, so the browser may share its location)
+  POST /site/signup, /site/login, /site/mfa                accounts in DynamoDB, see accounts.py
 Each answer carries served_by / zone, so load balancing is visible in the demo.
 """
+import datetime
+import hmac
+import ipaddress
 import json
+import math
 import os
+import re
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
+import accounts
 import handler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/index.html": ("index.html", "text/html; charset=utf-8"),
-         "/scenarios.js": ("scenarios.js", "text/javascript; charset=utf-8")}
+         "/scenarios.js": ("scenarios.js", "text/javascript; charset=utf-8"),
+         "/site": ("site.html", "text/html; charset=utf-8"),
+         "/site.html": ("site.html", "text/html; charset=utf-8"),
+         "/site.js": ("site.js", "text/javascript; charset=utf-8")}
+SITE_PAGE_HEADERS = {  # the site page asks for the location, so it gets the strictest browser settings
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "geolocation=(self)",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                               "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
 MAX_BODY = 16384
 
 
@@ -37,16 +54,165 @@ def instance_info():
 
 INFO = {}
 
+# ------------------------------------------------------------------ login demo site (/site)
+UNKNOWN = "unknown"
+DEVICE_TYPES = ("desktop", "mobile", "tablet")
+BAD_LOGIN = "wrong username or password"
+
+
+def clean(value, limit=64):
+    """Text of at most `limit` printable characters without markup characters; "unknown" when empty."""
+    if not isinstance(value, str):
+        return UNKNOWN
+    value = "".join(c for c in value if c.isprintable() and c not in "<>\"'`&").strip()[:limit]
+    return value or UNKNOWN
+
+
+def parse_ip(value):
+    """IP address from '1.2.3.4', '1.2.3.4:5678', '2001:db8::1' or '[2001:db8::1]:5678'; None if invalid."""
+    v = (value or "").strip()
+    if v.startswith("["):
+        host = v[1:v.find("]")] if "]" in v else ""
+    elif v.count(":") == 1:
+        host = v.rsplit(":", 1)[0]
+    else:
+        host = v
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
+
+
+def coordinate(value, limit):
+    """float within +-limit, else None. Booleans, NaN and infinity are rejected."""
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) and abs(value) <= limit else None
+
+
+def login_context(headers, peer, client):
+    """What the risk engine is told about this login.
+
+    From the server: ip, asn, country, city (CloudFront viewer headers) and the time (the decision service
+    reads its own clock; nothing about time is taken from the request).
+    From the browser: lat/lon (browser geolocation), browser, os, device type.
+    """
+    ip = (parse_ip(headers.get("CloudFront-Viewer-Address"))
+          or parse_ip((headers.get("X-Forwarded-For") or "").split(",")[0])
+          or parse_ip(peer) or UNKNOWN)
+    client = client if isinstance(client, dict) else {}
+    lat, lon = coordinate(client.get("lat"), 90), coordinate(client.get("lon"), 180)
+    source = "browser"
+    if lat is None or lon is None:
+        lat, lon = coordinate(headers.get("CloudFront-Viewer-Latitude"), 90), \
+            coordinate(headers.get("CloudFront-Viewer-Longitude"), 180)
+        source = "network"
+    if lat is None or lon is None:
+        lat = lon = None
+        source = "none"
+    device = clean(client.get("device_type"), 16).lower()
+    return {"ip": ip, "asn": clean(headers.get("CloudFront-Viewer-ASN")),
+            "country": clean(headers.get("CloudFront-Viewer-Country"), 8),
+            "city": clean(unquote(headers.get("CloudFront-Viewer-City") or "")),
+            "lat": lat, "lon": lon, "geo_source": source,
+            "browser": clean(client.get("browser")), "os": clean(client.get("os")),
+            "device_type": device if device in DEVICE_TYPES else UNKNOWN}
+
+
+def _log(**kw):
+    print(json.dumps(dict(kw, type="site")))
+
+
+def site_signup(body, headers, peer):
+    username = accounts.normalize_username(body.get("username"))
+    if not username:
+        return 400, {"error": "username must have 3-32 characters: a-z, 0-9, _ . -"}
+    problem = accounts.password_problem(body.get("password"))
+    if problem:
+        return 400, {"error": problem}
+    if not accounts.create(username, body["password"]):
+        return 409, {"error": "this username is taken"}
+    _log(event="signup", user=username)
+    return 201, {"ok": True, "username": username}
+
+
+def site_login(body, headers, peer):
+    username = accounts.normalize_username(body.get("username"))
+    password = body.get("password")
+    ctx = login_context(headers, peer, body.get("client"))
+    uid = accounts.user_id(username) if username else None
+    if uid:
+        lock = handler.lock_status(uid)
+        if lock.get("locked"):  # the password is not even checked while the account is locked
+            _log(event="login", user=username, result="locked")
+            return 423, {"decision": "BLOCK", "reasons": ["account_locked"], "locked": True,
+                         "retry_after_s": lock.get("retry_after_s", 0),
+                         "error": "too many wrong passwords, try again later"}
+    exists, ok = accounts.check_password(username, password)
+    if not ok:
+        failed = handler.login_failed({"user_id": uid, "ip": ctx["ip"]}) if exists else {}
+        _log(event="login", user=username, result="wrong_password")
+        return 401, {"error": BAD_LOGIN, "locked": bool(failed.get("locked")),
+                     "retry_after_s": failed.get("retry_after_s", 0)}
+    r = handler.login_risk({"user_id": uid, **{k: ctx[k] for k in (
+        "ip", "asn", "country", "city", "lat", "lon", "device_type", "os", "browser")}})
+    out = {k: r.get(k) for k in ("decision", "event_id", "risk", "score", "thresholds", "history_logins",
+                                 "signals", "server_ms")}
+    out.update(username=username, reasons=r.get("reasons", []),
+               context=dict(ctx, server_time=datetime.datetime.now(datetime.timezone.utc)
+                            .isoformat(timespec="seconds")))
+    code = 200
+    if r.get("retry_after_s"):  # the account got locked between the check and the decision
+        code, out["locked"], out["retry_after_s"] = 423, True, r["retry_after_s"]
+    elif r["decision"] == "STEP_UP":
+        out["demo_code"] = accounts.start_mfa(username, r["event_id"])
+        out["mfa_expires_s"] = accounts.MFA_TTL_S
+    _log(event="login", user=username, result=r["decision"], reasons=out["reasons"])
+    return code, out
+
+
+MFA_ERRORS = {"bad_code": (401, "wrong code"), "expired": (410, "the code has expired, sign in again"),
+              "too_many_attempts": (429, "too many wrong codes, sign in again"),
+              "no_pending": (409, "no step-up is waiting for this sign-in")}
+
+
+def site_mfa(body, headers, peer):
+    username = accounts.normalize_username(body.get("username"))
+    event_id, code = body.get("event_id"), body.get("code")
+    if not username or not isinstance(event_id, str) or not isinstance(code, str):
+        return 400, {"error": "invalid request"}
+    result = accounts.check_mfa(username, event_id, code)
+    if result != "ok":
+        status, msg = MFA_ERRORS[result]
+        _log(event="mfa", user=username, result=result)
+        return status, {"error": msg, "reason": result}
+    m = handler.mfa_verified({"event_id": event_id})
+    _log(event="mfa", user=username, result="ok")
+    return 200, {"ok": True, "decision": "ALLOW", "learned": bool(m.get("updated")),
+                 "history_logins": m.get("history_logins")}
+
+
+SITE_ROUTES = {"/site/signup": site_signup, "/site/login": site_login, "/site/mfa": site_mfa}
+
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 75  # longer than the load balancer's 60 s idle timeout
 
-    def _send(self, code, data, ctype="application/json"):
+    def _send(self, code, data, ctype="application/json", headers=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
@@ -62,12 +228,39 @@ class Handler(BaseHTTPRequestHandler):
             code, out = 500, {"error": "internal error"}
         self._send(code, json.dumps(dict(out, **INFO)).encode())
 
+    def _site_api(self, path, body):
+        """POST /site/signup | /site/login | /site/mfa. Answers are never cached."""
+        secret = os.environ.get("ORIGIN_SECRET", "")
+        try:
+            if not secret:
+                code, out = 503, {"error": "site disabled: no origin secret configured"}
+            elif not hmac.compare_digest(self.headers.get("X-Origin-Verify", "").encode(), secret.encode()):
+                code, out = 403, {"error": "use the HTTPS site address"}  # not sent by CloudFront: headers may be forged
+            else:
+                code, out = self._site_call(path, body)
+        except (ValueError, TypeError, AttributeError):
+            code, out = 400, {"error": "invalid request"}
+        except Exception as e:  # noqa: BLE001 - keep the server alive, details only in the log
+            print(json.dumps({"type": "error", "path": path, "error": repr(e)}))
+            code, out = 500, {"error": "internal error"}
+        self._send(code, json.dumps(dict(out, **INFO)).encode(), headers={"Cache-Control": "no-store"})
+
+    def _site_call(self, path, body):
+        data = json.loads(body)
+        if path not in SITE_ROUTES:
+            return 404, {"error": "not found"}
+        if not isinstance(data, dict):
+            return 400, {"error": "invalid request"}
+        return SITE_ROUTES[path](data, self.headers, self.client_address[0])
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in PAGES:
             name, ctype = PAGES[path]
             with open(os.path.join(HERE, name), "rb") as f:
-                self._send(200, f.read(), ctype)
+                self._send(200, f.read(), ctype, SITE_PAGE_HEADERS if name.startswith("site.") else None)
+        elif path.startswith("/site/"):
+            self._send(404, b'{"error": "not found"}', headers={"Cache-Control": "no-store"})
         elif path == "/config.js":  # the page calls the same address it was loaded from
             self._send(200, b"window.RBA_API = window.location.origin;\n", "text/javascript")
         else:
@@ -77,8 +270,13 @@ class Handler(BaseHTTPRequestHandler):
         n = self.headers.get("Content-Length", "0")
         if not n.isdigit() or int(n) > MAX_BODY:
             self.close_connection = True
-            return self._send(413, b'{"error": "request too large"}')
-        self._api("POST", self.rfile.read(int(n)).decode("utf-8", "replace"))
+            return self._send(413, b'{"error": "request too large"}', headers={"Cache-Control": "no-store"})
+        body = self.rfile.read(int(n)).decode("utf-8", "replace")
+        path = self.path.split("?")[0]
+        if path.startswith("/site/"):
+            self._site_api(path, body)
+        else:
+            self._api("POST", body)
 
     def log_message(self, *args):  # decisions are logged by handler.py; skip one line per request
         pass

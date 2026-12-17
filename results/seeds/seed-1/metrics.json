@@ -2,23 +2,27 @@
   "thresholds": {
     "UBA only (unsupervised)": {
       "step_up": 12.6863,
-      "block": 14.843
+      "block": 27.1704
     },
     "UBA + context (unsupervised)": {
       "step_up": 13.3528,
-      "block": 15.69
+      "block": 28.0047
     },
     "Learned model, unconstrained": {
       "step_up": 7.1027,
-      "block": 7.0328
+      "block": 12.466
     },
     "Proposed (learned risk model)": {
       "step_up": 6.8184,
-      "block": 7.0738
+      "block": 12.5909
     },
     "deployed": {
       "step_up": 3.1993,
-      "block": 7.0738
+      "block": 12.5909
+    },
+    "deployed_low_friction": {
+      "step_up": 6.8184,
+      "block": 12.5909
     }
   },
   "main": {
@@ -64,7 +68,43 @@
       "account_detection": 1.0,
       "compromised_accounts": 108
     },
-    "Proposed (learned risk model)": {
+    "Proposed (model + rules)": {
+      "TP": 235,
+      "FP": 744,
+      "FN": 27,
+      "TN": 73617,
+      "detection_rate": 0.8969,
+      "false_challenge_rate": 0.01,
+      "precision": 0.24,
+      "f1": 0.3787,
+      "challenge_rate": 0.0131,
+      "label": "Proposed (model + rules), same challenge budget as baseline",
+      "threshold": 3.1993,
+      "auc": 0.989,
+      "account_detection": 0.9352,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "Proposed, low-friction (model + rules)": {
+      "TP": 216,
+      "FP": 591,
+      "FN": 46,
+      "TN": 73770,
+      "detection_rate": 0.8244,
+      "false_challenge_rate": 0.0079,
+      "precision": 0.2677,
+      "f1": 0.4041,
+      "challenge_rate": 0.0108,
+      "label": "Proposed (model + rules), low-friction (max-F1)",
+      "threshold": 6.8184,
+      "auc": 0.989,
+      "account_detection": 0.8704,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "Proposed model only (no rules)": {
       "TP": 229,
       "FP": 342,
       "FN": 33,
@@ -74,13 +114,15 @@
       "precision": 0.4011,
       "f1": 0.5498,
       "challenge_rate": 0.0077,
-      "label": "Proposed, same challenge budget as baseline",
+      "label": "Model only, same challenge budget as baseline",
       "threshold": 3.1993,
       "auc": 0.9926,
       "account_detection": 0.9074,
-      "compromised_accounts": 108
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
     },
-    "Proposed, low-friction (max-F1)": {
+    "Proposed model only, low-friction (no rules)": {
       "TP": 168,
       "FP": 40,
       "FN": 94,
@@ -90,11 +132,30 @@
       "precision": 0.8077,
       "f1": 0.7149,
       "challenge_rate": 0.0028,
-      "label": "Proposed, low-friction (max-F1)",
+      "label": "Model only, low-friction (max-F1)",
       "threshold": 6.8184,
       "auc": 0.9926,
       "account_detection": 0.713,
-      "compromised_accounts": 108
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "Rules only": {
+      "TP": 214,
+      "FP": 583,
+      "FN": 48,
+      "TN": 73778,
+      "detection_rate": 0.8168,
+      "false_challenge_rate": 0.0078,
+      "precision": 0.2685,
+      "f1": 0.4042,
+      "challenge_rate": 0.0107,
+      "label": "Hard rules + lockout only (no model)",
+      "auc": null,
+      "account_detection": 0.8704,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.0,
+      "block_rate_legit": 0.0
     }
   },
   "ablation": {
@@ -111,8 +172,8 @@
       "auc": 0.9854,
       "account_detection": 0.7593,
       "compromised_accounts": 108,
-      "block_rate_ato": 0.5954,
-      "block_rate_legit": 0.0004
+      "block_rate_ato": 0.0573,
+      "block_rate_legit": 0.0
     },
     "UBA + context (unsupervised)": {
       "TP": 184,
@@ -127,8 +188,8 @@
       "auc": 0.9863,
       "account_detection": 0.7685,
       "compromised_accounts": 108,
-      "block_rate_ato": 0.5878,
-      "block_rate_legit": 0.0003
+      "block_rate_ato": 0.0954,
+      "block_rate_legit": 0.0
     },
     "Learned model, unconstrained": {
       "TP": 149,
@@ -143,8 +204,8 @@
       "auc": 0.9954,
       "account_detection": 0.6944,
       "compromised_accounts": 108,
-      "block_rate_ato": 0.5916,
-      "block_rate_legit": 0.0005
+      "block_rate_ato": 0.2137,
+      "block_rate_legit": 0.0
     },
     "Proposed (learned risk model)": {
       "TP": 168,
@@ -159,8 +220,8 @@
       "auc": 0.9926,
       "account_detection": 0.713,
       "compromised_accounts": 108,
-      "block_rate_ato": 0.6221,
-      "block_rate_legit": 0.0004
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
     }
   },
   "by_attack": {
@@ -168,19 +229,25 @@
       "n": 59,
       "baseline": 1.0,
       "proposed": 1.0,
-      "proposed_low_friction": 0.6102
+      "proposed_low_friction": 1.0,
+      "proposed_model_only": 1.0,
+      "rules_only": 1.0
     },
     "stuffing": {
       "n": 146,
       "baseline": 0.9384,
-      "proposed": 0.9795,
-      "proposed_low_friction": 0.8219
+      "proposed": 0.9932,
+      "proposed_low_friction": 0.9589,
+      "proposed_model_only": 0.9795,
+      "rules_only": 0.9452
     },
     "targeted": {
       "n": 57,
       "baseline": 0.2456,
-      "proposed": 0.4737,
-      "proposed_low_friction": 0.2105
+      "proposed": 0.5439,
+      "proposed_low_friction": 0.2982,
+      "proposed_model_only": 0.4737,
+      "rules_only": 0.2982
     }
   },
   "roc": {
@@ -2667,10 +2734,240 @@
         1.0,
         1.0
       ]
+    },
+    "Proposed (model + rules)": {
+      "fpr": [
+        0.0,
+        0.00784,
+        0.00784,
+        0.00788,
+        0.00788,
+        0.00796,
+        0.00796,
+        0.00799,
+        0.00799,
+        0.00814,
+        0.00814,
+        0.00828,
+        0.00828,
+        0.00842,
+        0.00842,
+        0.00843,
+        0.00843,
+        0.00845,
+        0.00845,
+        0.0085,
+        0.0085,
+        0.00851,
+        0.00851,
+        0.00879,
+        0.00879,
+        0.00894,
+        0.00894,
+        0.00908,
+        0.00908,
+        0.00914,
+        0.00914,
+        0.00927,
+        0.00927,
+        0.00937,
+        0.00937,
+        0.00979,
+        0.00979,
+        0.00996,
+        0.00996,
+        0.01007,
+        0.01007,
+        0.01062,
+        0.01062,
+        0.01077,
+        0.01077,
+        0.01091,
+        0.01091,
+        0.01158,
+        0.01158,
+        0.0133,
+        0.0133,
+        0.01362,
+        0.01362,
+        0.01389,
+        0.01389,
+        0.01411,
+        0.01411,
+        0.01413,
+        0.01413,
+        0.01509,
+        0.01509,
+        0.01563,
+        0.01563,
+        0.01612,
+        0.01612,
+        0.02404,
+        0.02404,
+        0.03739,
+        0.03739,
+        0.04028,
+        0.04028,
+        0.04592,
+        0.04592,
+        0.04826,
+        0.04826,
+        0.08464,
+        0.08464,
+        0.08728,
+        0.08728,
+        0.1234,
+        0.1234,
+        0.16074,
+        0.16074,
+        0.16077,
+        0.16077,
+        0.16807,
+        0.16807,
+        0.21748,
+        0.21748,
+        0.22985,
+        0.22985,
+        0.25991,
+        0.25991,
+        1.0
+      ],
+      "tpr": [
+        0.0,
+        0.81679,
+        0.82061,
+        0.82061,
+        0.82443,
+        0.82443,
+        0.82824,
+        0.82824,
+        0.83206,
+        0.83206,
+        0.84351,
+        0.84351,
+        0.84733,
+        0.84733,
+        0.85115,
+        0.85115,
+        0.85496,
+        0.85496,
+        0.85878,
+        0.85878,
+        0.8626,
+        0.8626,
+        0.86641,
+        0.86641,
+        0.87023,
+        0.87023,
+        0.87405,
+        0.87405,
+        0.87786,
+        0.87786,
+        0.88168,
+        0.88168,
+        0.8855,
+        0.8855,
+        0.88931,
+        0.88931,
+        0.89313,
+        0.89313,
+        0.89695,
+        0.89695,
+        0.90076,
+        0.90076,
+        0.90458,
+        0.90458,
+        0.9084,
+        0.9084,
+        0.91221,
+        0.91221,
+        0.91603,
+        0.91603,
+        0.91985,
+        0.91985,
+        0.92366,
+        0.92366,
+        0.92748,
+        0.92748,
+        0.9313,
+        0.9313,
+        0.93511,
+        0.93511,
+        0.93893,
+        0.93893,
+        0.94275,
+        0.94275,
+        0.94656,
+        0.94656,
+        0.95038,
+        0.95038,
+        0.9542,
+        0.9542,
+        0.95802,
+        0.95802,
+        0.96183,
+        0.96183,
+        0.96565,
+        0.96565,
+        0.96947,
+        0.96947,
+        0.97328,
+        0.97328,
+        0.9771,
+        0.9771,
+        0.98092,
+        0.98092,
+        0.98473,
+        0.98473,
+        0.98855,
+        0.98855,
+        0.99237,
+        0.99237,
+        0.99618,
+        0.99618,
+        1.0,
+        1.0
+      ]
     }
   },
   "operating_points": {
     "iso_fcr": {
+      "TP": 235,
+      "FP": 744,
+      "FN": 27,
+      "TN": 73617,
+      "detection_rate": 0.8969,
+      "false_challenge_rate": 0.01,
+      "precision": 0.24,
+      "f1": 0.3787,
+      "challenge_rate": 0.0131,
+      "label": "Proposed (model + rules), same challenge budget as baseline",
+      "threshold": 3.1993,
+      "auc": 0.989,
+      "account_detection": 0.9352,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "max_f1": {
+      "TP": 216,
+      "FP": 591,
+      "FN": 46,
+      "TN": 73770,
+      "detection_rate": 0.8244,
+      "false_challenge_rate": 0.0079,
+      "precision": 0.2677,
+      "f1": 0.4041,
+      "challenge_rate": 0.0108,
+      "label": "Proposed (model + rules), low-friction (max-F1)",
+      "threshold": 6.8184,
+      "auc": 0.989,
+      "account_detection": 0.8704,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "iso_fcr_model_only": {
       "TP": 229,
       "FP": 342,
       "FN": 33,
@@ -2680,29 +2977,15 @@
       "precision": 0.4011,
       "f1": 0.5498,
       "challenge_rate": 0.0077,
-      "label": "Proposed, same challenge budget as baseline",
+      "label": "Model only, same challenge budget as baseline",
       "threshold": 3.1993,
       "auc": 0.9926,
       "account_detection": 0.9074,
-      "compromised_accounts": 108
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
     },
-    "iso_detection": {
-      "TP": 225,
-      "FP": 249,
-      "FN": 37,
-      "TN": 74112,
-      "detection_rate": 0.8588,
-      "false_challenge_rate": 0.0033,
-      "precision": 0.4747,
-      "f1": 0.6114,
-      "challenge_rate": 0.0064,
-      "label": "Proposed, same detection as baseline",
-      "threshold": 3.8855,
-      "auc": 0.9926,
-      "account_detection": 0.8796,
-      "compromised_accounts": 108
-    },
-    "max_f1": {
+    "max_f1_model_only": {
       "TP": 168,
       "FP": 40,
       "FN": 94,
@@ -2712,16 +2995,211 @@
       "precision": 0.8077,
       "f1": 0.7149,
       "challenge_rate": 0.0028,
-      "label": "Proposed, low-friction (max-F1)",
+      "label": "Model only, low-friction (max-F1)",
       "threshold": 6.8184,
       "auc": 0.9926,
       "account_detection": 0.713,
-      "compromised_accounts": 108
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
+    },
+    "iso_detection_model_only": {
+      "TP": 225,
+      "FP": 249,
+      "FN": 37,
+      "TN": 74112,
+      "detection_rate": 0.8588,
+      "false_challenge_rate": 0.0033,
+      "precision": 0.4747,
+      "f1": 0.6114,
+      "challenge_rate": 0.0064,
+      "label": "Model only, same detection as baseline",
+      "threshold": 3.8855,
+      "auc": 0.9926,
+      "account_detection": 0.8796,
+      "compromised_accounts": 108,
+      "block_rate_ato": 0.229,
+      "block_rate_legit": 0.0
     }
   },
   "baseline_val": {
     "fcr": 0.0065,
     "detection": 0.8615
+  },
+  "rules_validation": {
+    "budget_fcr": 0.0065,
+    "rules_alone_fcr": 0.0096,
+    "rules_alone_detection": 0.8718,
+    "model_only_fcr": 0.0065,
+    "model_only_detection": 0.9179,
+    "model_plus_rules_fcr": 0.0125,
+    "model_plus_rules_detection": 0.9436
+  },
+  "uncertainty": {
+    "takeovers_only_baseline_caught": 0,
+    "takeovers_only_proposed_caught": 25,
+    "mcnemar_exact_p": 0.0,
+    "all": {
+      "baseline": {
+        "caught": 210,
+        "takeovers": 262,
+        "detection": 0.8015,
+        "detection_ci95": [
+          0.749,
+          0.8453
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      },
+      "proposed": {
+        "caught": 235,
+        "takeovers": 262,
+        "detection": 0.8969,
+        "detection_ci95": [
+          0.8542,
+          0.9282
+        ],
+        "false_challenges": 744,
+        "legit": 74361,
+        "fcr": 0.01
+      }
+    },
+    "known_user": {
+      "baseline": {
+        "caught": 210,
+        "takeovers": 262,
+        "detection": 0.8015,
+        "detection_ci95": [
+          0.749,
+          0.8453
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      },
+      "proposed": {
+        "caught": 235,
+        "takeovers": 262,
+        "detection": 0.8969,
+        "detection_ci95": [
+          0.8542,
+          0.9282
+        ],
+        "false_challenges": 744,
+        "legit": 74361,
+        "fcr": 0.01
+      }
+    },
+    "first_login": {
+      "baseline": {
+        "caught": 0,
+        "takeovers": 0,
+        "detection": 0.0,
+        "detection_ci95": [
+          null,
+          null
+        ],
+        "false_challenges": 0,
+        "legit": 0,
+        "fcr": 0.0
+      },
+      "proposed": {
+        "caught": 0,
+        "takeovers": 0,
+        "detection": 0.0,
+        "detection_ci95": [
+          null,
+          null
+        ],
+        "false_challenges": 0,
+        "legit": 0,
+        "fcr": 0.0
+      }
+    }
+  },
+  "uncertainty_model_only": {
+    "takeovers_only_baseline_caught": 4,
+    "takeovers_only_proposed_caught": 23,
+    "mcnemar_exact_p": 0.0003,
+    "all": {
+      "baseline": {
+        "caught": 210,
+        "takeovers": 262,
+        "detection": 0.8015,
+        "detection_ci95": [
+          0.749,
+          0.8453
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      },
+      "proposed": {
+        "caught": 229,
+        "takeovers": 262,
+        "detection": 0.874,
+        "detection_ci95": [
+          0.8284,
+          0.9089
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      }
+    },
+    "known_user": {
+      "baseline": {
+        "caught": 210,
+        "takeovers": 262,
+        "detection": 0.8015,
+        "detection_ci95": [
+          0.749,
+          0.8453
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      },
+      "proposed": {
+        "caught": 229,
+        "takeovers": 262,
+        "detection": 0.874,
+        "detection_ci95": [
+          0.8284,
+          0.9089
+        ],
+        "false_challenges": 342,
+        "legit": 74361,
+        "fcr": 0.0046
+      }
+    },
+    "first_login": {
+      "baseline": {
+        "caught": 0,
+        "takeovers": 0,
+        "detection": 0.0,
+        "detection_ci95": [
+          null,
+          null
+        ],
+        "false_challenges": 0,
+        "legit": 0,
+        "fcr": 0.0
+      },
+      "proposed": {
+        "caught": 0,
+        "takeovers": 0,
+        "detection": 0.0,
+        "detection_ci95": [
+          null,
+          null
+        ],
+        "false_challenges": 0,
+        "legit": 0,
+        "fcr": 0.0
+      }
+    }
   },
   "false_challenge_causes": {
     "baseline": {
@@ -2729,11 +3207,145 @@
       "count": 342
     },
     "proposed": {
+      "new_country": 131,
+      "new_user": 0,
+      "impossible_travel": 256,
+      "new_device": 212,
+      "locked": 0,
+      "model_only": 161,
+      "count": 744
+    },
+    "proposed_model_only": {
       "new_country": 115,
       "count": 342
     }
   },
-  "scoring_latency_us": 15.15,
+  "rules_ablation": {
+    "new_user": {
+      "TP": 0,
+      "FP": 0,
+      "FN": 262,
+      "TN": 74361,
+      "detection_rate": 0.0,
+      "false_challenge_rate": 0.0,
+      "precision": 0.0,
+      "f1": 0.0,
+      "challenge_rate": 0.0
+    },
+    "new_country": {
+      "TP": 183,
+      "FP": 131,
+      "FN": 79,
+      "TN": 74230,
+      "detection_rate": 0.6985,
+      "false_challenge_rate": 0.0018,
+      "precision": 0.5828,
+      "f1": 0.6354,
+      "challenge_rate": 0.0042
+    },
+    "new_device": {
+      "TP": 154,
+      "FP": 212,
+      "FN": 108,
+      "TN": 74149,
+      "detection_rate": 0.5878,
+      "false_challenge_rate": 0.0029,
+      "precision": 0.4208,
+      "f1": 0.4904,
+      "challenge_rate": 0.0049
+    },
+    "impossible_travel": {
+      "TP": 29,
+      "FP": 256,
+      "FN": 233,
+      "TN": 74105,
+      "detection_rate": 0.1107,
+      "false_challenge_rate": 0.0034,
+      "precision": 0.1018,
+      "f1": 0.106,
+      "challenge_rate": 0.0038
+    },
+    "locked": {
+      "TP": 0,
+      "FP": 0,
+      "FN": 262,
+      "TN": 74361,
+      "detection_rate": 0.0,
+      "false_challenge_rate": 0.0,
+      "precision": 0.0,
+      "f1": 0.0,
+      "challenge_rate": 0.0
+    },
+    "new_user + new_country": {
+      "TP": 183,
+      "FP": 131,
+      "FN": 79,
+      "TN": 74230,
+      "detection_rate": 0.6985,
+      "false_challenge_rate": 0.0018,
+      "precision": 0.5828,
+      "f1": 0.6354,
+      "challenge_rate": 0.0042
+    },
+    "new_user + new_country + new_device": {
+      "TP": 210,
+      "FP": 342,
+      "FN": 52,
+      "TN": 74019,
+      "detection_rate": 0.8015,
+      "false_challenge_rate": 0.0046,
+      "precision": 0.3804,
+      "f1": 0.516,
+      "challenge_rate": 0.0074
+    },
+    "all rules + lockout": {
+      "TP": 214,
+      "FP": 583,
+      "FN": 48,
+      "TN": 73778,
+      "detection_rate": 0.8168,
+      "false_challenge_rate": 0.0078,
+      "precision": 0.2685,
+      "f1": 0.4042,
+      "challenge_rate": 0.0107
+    }
+  },
+  "rule_stats": {
+    "rule_new_user": {
+      "takeovers": 0,
+      "legit": 0
+    },
+    "rule_impossible_travel": {
+      "takeovers": 29,
+      "legit": 256
+    },
+    "rule_new_country": {
+      "takeovers": 183,
+      "legit": 131
+    },
+    "rule_new_device": {
+      "takeovers": 154,
+      "legit": 212
+    },
+    "locked": {
+      "takeovers": 0,
+      "legit": 0
+    },
+    "rule_flag": {
+      "takeovers": 214,
+      "legit": 583
+    }
+  },
+  "lockout": {
+    "constants": {
+      "failures": 5,
+      "window_s": 3600,
+      "lock_s": 300
+    },
+    "test_locked_logins_legit": 0,
+    "test_locked_logins_takeover": 0
+  },
+  "scoring_latency_us": 16.55,
   "test_counts": {
     "legit": 74361,
     "ato": 262
@@ -2814,10 +3426,11 @@
   },
   "engine": {
     "scored_logins": 371411,
-    "mean_score_latency_us": 15.1542,
-    "mean_baseline_latency_us": 2.2371,
-    "score_time_s": 5.6285,
-    "baseline_time_s": 0.8309
+    "mean_score_latency_us": 16.5454,
+    "mean_baseline_latency_us": 2.718,
+    "lockouts": 0,
+    "score_time_s": 6.1451,
+    "baseline_time_s": 1.0095
   },
   "model_unconstrained": {
     "inputs": [
@@ -2890,19 +3503,19 @@
     "converged": true
   },
   "timing": {
-    "load_s": 1.33,
-    "stream_s": 12.87,
-    "train_s": 0.658,
+    "load_s": 1.38,
+    "stream_s": 15.48,
+    "train_s": 0.793,
     "events": 393302,
-    "events_per_s": 30570.7,
-    "total_s": 17.46
+    "events_per_s": 25413.7,
+    "total_s": 20.32
   },
   "environment": {
     "python": "3.11.18",
     "os": "Linux-6.18.65-133.195.amzn2023.x86_64-x86_64-with-glibc2.34",
     "machine": "x86_64",
     "cpus": 2,
-    "hostname": "ip-10-20-10-95.eu-north-1.compute.internal",
+    "hostname": "ip-10-20-10-137.eu-north-1.compute.internal",
     "libs": {
       "numpy": "2.0.2",
       "pandas": "2.3.3",
@@ -2913,13 +3526,13 @@
       "instance_type": "m7i-flex.large",
       "region": "eu-north-1",
       "availability_zone": "eu-north-1a",
-      "instance_id": "i-0cdf6b671c30d3117",
-      "image_id": "ami-0cd54d4726a4811e3"
+      "instance_id": "i-06d984de7ba146f5c",
+      "image_id": "ami-0f4ee4755de7eb299"
     },
     "mem_gb": 8.0
   },
   "config": {
-    "block_fcr": 0.0005,
+    "block_fcr": 0.0,
     "seed": 42,
     "scoring": {
       "features": {

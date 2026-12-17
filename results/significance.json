@@ -1,9 +1,9 @@
 {
  "runs": {
   "seed-42": {
-   "takeovers_only_baseline_caught": 9,
+   "takeovers_only_baseline_caught": 0,
    "takeovers_only_proposed_caught": 13,
-   "mcnemar_exact_p": 0.5235,
+   "mcnemar_exact_p": 0.0002,
    "all": {
     "baseline": {
      "caught": 235,
@@ -18,16 +18,16 @@
      "fcr": 0.0041
     },
     "proposed": {
-     "caught": 239,
+     "caught": 248,
      "takeovers": 256,
-     "detection": 0.9336,
+     "detection": 0.9688,
      "detection_ci95": [
-      0.8962,
-      0.9581
+      0.9396,
+      0.9841
      ],
-     "false_challenges": 383,
+     "false_challenges": 946,
      "legit": 78116,
-     "fcr": 0.0049
+     "fcr": 0.0121
     }
    },
    "known_user": {
@@ -44,16 +44,16 @@
      "fcr": 0.0041
     },
     "proposed": {
-     "caught": 239,
+     "caught": 248,
      "takeovers": 256,
-     "detection": 0.9336,
+     "detection": 0.9688,
      "detection_ci95": [
-      0.8962,
-      0.9581
+      0.9396,
+      0.9841
      ],
-     "false_challenges": 383,
+     "false_challenges": 946,
      "legit": 78116,
-     "fcr": 0.0049
+     "fcr": 0.0121
     }
    },
    "first_login": {
@@ -84,9 +84,9 @@
    }
   },
   "seed-1": {
-   "takeovers_only_baseline_caught": 4,
-   "takeovers_only_proposed_caught": 23,
-   "mcnemar_exact_p": 0.0003,
+   "takeovers_only_baseline_caught": 0,
+   "takeovers_only_proposed_caught": 25,
+   "mcnemar_exact_p": 0.0,
    "all": {
     "baseline": {
      "caught": 210,
@@ -101,16 +101,16 @@
      "fcr": 0.0046
     },
     "proposed": {
-     "caught": 229,
+     "caught": 235,
      "takeovers": 262,
-     "detection": 0.874,
+     "detection": 0.8969,
      "detection_ci95": [
-      0.8284,
-      0.9089
+      0.8542,
+      0.9282
      ],
-     "false_challenges": 342,
+     "false_challenges": 744,
      "legit": 74361,
-     "fcr": 0.0046
+     "fcr": 0.01
     }
    },
    "known_user": {
@@ -127,16 +127,16 @@
      "fcr": 0.0046
     },
     "proposed": {
-     "caught": 229,
+     "caught": 235,
      "takeovers": 262,
-     "detection": 0.874,
+     "detection": 0.8969,
      "detection_ci95": [
-      0.8284,
-      0.9089
+      0.8542,
+      0.9282
      ],
-     "false_challenges": 342,
+     "false_challenges": 744,
      "legit": 74361,
-     "fcr": 0.0046
+     "fcr": 0.01
     }
    },
    "first_login": {
@@ -167,9 +167,9 @@
    }
   },
   "seed-2": {
-   "takeovers_only_baseline_caught": 10,
+   "takeovers_only_baseline_caught": 0,
    "takeovers_only_proposed_caught": 7,
-   "mcnemar_exact_p": 0.6291,
+   "mcnemar_exact_p": 0.0156,
    "all": {
     "baseline": {
      "caught": 217,
@@ -184,16 +184,16 @@
      "fcr": 0.0042
     },
     "proposed": {
-     "caught": 214,
+     "caught": 224,
      "takeovers": 227,
-     "detection": 0.9427,
+     "detection": 0.9868,
      "detection_ci95": [
-      0.9045,
-      0.9662
+      0.9619,
+      0.9955
      ],
-     "false_challenges": 371,
+     "false_challenges": 984,
      "legit": 75888,
-     "fcr": 0.0049
+     "fcr": 0.013
     }
    },
    "known_user": {
@@ -210,16 +210,16 @@
      "fcr": 0.0042
     },
     "proposed": {
-     "caught": 214,
+     "caught": 224,
      "takeovers": 227,
-     "detection": 0.9427,
+     "detection": 0.9868,
      "detection_ci95": [
-      0.9045,
-      0.9662
+      0.9619,
+      0.9955
      ],
-     "false_challenges": 371,
+     "false_challenges": 984,
      "legit": 75888,
-     "fcr": 0.0049
+     "fcr": 0.013
     }
    },
    "first_login": {
@@ -250,9 +250,9 @@
    }
   },
   "seed-3": {
-   "takeovers_only_baseline_caught": 1,
-   "takeovers_only_proposed_caught": 12,
-   "mcnemar_exact_p": 0.0034,
+   "takeovers_only_baseline_caught": 0,
+   "takeovers_only_proposed_caught": 13,
+   "mcnemar_exact_p": 0.0002,
    "all": {
     "baseline": {
      "caught": 270,
@@ -267,16 +267,16 @@
      "fcr": 0.0039
     },
     "proposed": {
-     "caught": 281,
+     "caught": 283,
      "takeovers": 294,
-     "detection": 0.9558,
+     "detection": 0.9626,
      "detection_ci95": [
-      0.9258,
-      0.974
+      0.9343,
+      0.979
      ],
-     "false_challenges": 359,
+     "false_challenges": 744,
      "legit": 75225,
-     "fcr": 0.0048
+     "fcr": 0.0099
     }
    },
    "known_user": {
@@ -293,16 +293,16 @@
      "fcr": 0.0039
     },
     "proposed": {
-     "caught": 281,
+     "caught": 283,
      "takeovers": 294,
-     "detection": 0.9558,
+     "detection": 0.9626,
      "detection_ci95": [
-      0.9258,
-      0.974
+      0.9343,
+      0.979
      ],
-     "false_challenges": 359,
+     "false_challenges": 744,
      "legit": 75225,
-     "fcr": 0.0048
+     "fcr": 0.0099
     }
    },
    "first_login": {
@@ -333,9 +333,9 @@
    }
   },
   "seed-4": {
-   "takeovers_only_baseline_caught": 2,
+   "takeovers_only_baseline_caught": 0,
    "takeovers_only_proposed_caught": 19,
-   "mcnemar_exact_p": 0.0002,
+   "mcnemar_exact_p": 0.0,
    "all": {
     "baseline": {
      "caught": 164,
@@ -350,16 +350,16 @@
      "fcr": 0.0046
     },
     "proposed": {
-     "caught": 181,
+     "caught": 183,
      "takeovers": 199,
-     "detection": 0.9095,
+     "detection": 0.9196,
      "detection_ci95": [
-      0.8616,
-      0.942
+      0.8734,
+      0.9499
      ],
-     "false_challenges": 416,
+     "false_challenges": 954,
      "legit": 75954,
-     "fcr": 0.0055
+     "fcr": 0.0126
     }
    },
    "known_user": {
@@ -376,16 +376,16 @@
      "fcr": 0.0046
     },
     "proposed": {
-     "caught": 181,
+     "caught": 183,
      "takeovers": 199,
-     "detection": 0.9095,
+     "detection": 0.9196,
      "detection_ci95": [
-      0.8616,
-      0.942
+      0.8734,
+      0.9499
      ],
-     "false_challenges": 416,
+     "false_challenges": 954,
      "legit": 75954,
-     "fcr": 0.0055
+     "fcr": 0.0126
     }
    },
    "first_login": {
@@ -418,8 +418,8 @@
  },
  "all_seeds": {
   "takeovers": 1238,
-  "only_baseline_caught": 26,
-  "only_proposed_caught": 74,
-  "mcnemar_exact_p": 1.6673626494501009e-06
+  "only_baseline_caught": 0,
+  "only_proposed_caught": 77,
+  "mcnemar_exact_p": 1.3234889800848443e-23
  }
 }

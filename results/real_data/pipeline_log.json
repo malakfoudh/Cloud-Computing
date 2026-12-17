@@ -1,27 +1,27 @@
 {
-  "run_id": "real-1",
-  "total_seconds": 48.74,
+  "run_id": "run-20261218-001346",
+  "total_seconds": 53.93,
   "steps": [
     {
       "step": "preprocess",
-      "seconds": 9.77,
+      "seconds": 9.76,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/raw/rba-sample.csv.gz --out s3://rba-zt-152029016761-eu-north-1/processed/real --source kaggle-rba"
     },
     {
       "step": "experiments",
-      "seconds": 38.23,
+      "seconds": 43.38,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/processed/real --out results --scaling"
     },
     {
       "step": "figures",
-      "seconds": 0.74,
+      "seconds": 0.79,
       "cmd": "rba.plots --results results"
     }
   ],
   "args": {
     "bucket": "rba-zt-152029016761-eu-north-1",
     "local": false,
-    "run_id": "real-1",
+    "run_id": "run-20261218-001346",
     "users": 3000,
     "days": 120,
     "seed": 42,
@@ -30,5 +30,5 @@
     "real": true,
     "extra_seeds": []
   },
-  "started": "2026-12-17T12:38:51Z"
+  "started": "2026-12-17T22:14:48Z"
 }

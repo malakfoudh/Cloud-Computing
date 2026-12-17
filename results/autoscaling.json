@@ -1,281 +1,291 @@
 {
   "clients": 10,
-  "minutes": 8.0,
+  "minutes": 8,
   "timeline": [
     {
-      "second": 0,
-      "requests": 28,
+      "second": 1,
+      "requests": 26,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
       "second": 16,
-      "requests": 1362,
+      "requests": 1056,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 31,
-      "requests": 2713,
+      "second": 32,
+      "requests": 2083,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 47,
-      "requests": 4057,
+      "second": 48,
+      "requests": 3064,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 62,
-      "requests": 5436,
+      "second": 63,
+      "requests": 4117,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 78,
-      "requests": 6745,
+      "second": 79,
+      "requests": 5193,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
       "second": 94,
-      "requests": 8124,
+      "requests": 6220,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 109,
-      "requests": 9456,
+      "second": 110,
+      "requests": 7276,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 125,
-      "requests": 10797,
+      "second": 126,
+      "requests": 8340,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 140,
-      "requests": 12153,
+      "second": 141,
+      "requests": 9374,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 156,
-      "requests": 13519,
+      "second": 157,
+      "requests": 10402,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 171,
-      "requests": 14879,
+      "second": 173,
+      "requests": 11486,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 187,
-      "requests": 16234,
+      "second": 188,
+      "requests": 12536,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 202,
-      "requests": 17630,
+      "second": 204,
+      "requests": 13598,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 218,
-      "requests": 18956,
+      "second": 219,
+      "requests": 14567,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 233,
-      "requests": 20294,
+      "second": 235,
+      "requests": 15637,
       "errors": 0,
       "desired": 2,
       "in_service": 2
     },
     {
-      "second": 249,
-      "requests": 21573,
-      "errors": 0,
-      "desired": 2,
-      "in_service": 2
-    },
-    {
-      "second": 264,
-      "requests": 22885,
-      "errors": 0,
-      "desired": 2,
-      "in_service": 2
-    },
-    {
-      "second": 280,
-      "requests": 24133,
-      "errors": 0,
-      "desired": 2,
-      "in_service": 2
-    },
-    {
-      "second": 295,
-      "requests": 25425,
-      "errors": 0,
-      "desired": 2,
-      "in_service": 2
-    },
-    {
-      "second": 311,
-      "requests": 26742,
+      "second": 251,
+      "requests": 16678,
       "errors": 0,
       "desired": 4,
       "in_service": 2
     },
     {
-      "second": 326,
-      "requests": 28088,
+      "second": 266,
+      "requests": 17744,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 342,
-      "requests": 29369,
+      "second": 282,
+      "requests": 18774,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 357,
-      "requests": 30725,
+      "second": 298,
+      "requests": 19840,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 373,
-      "requests": 32063,
+      "second": 315,
+      "requests": 21007,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 388,
-      "requests": 33420,
+      "second": 331,
+      "requests": 22045,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 404,
-      "requests": 34791,
+      "second": 346,
+      "requests": 23119,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 419,
-      "requests": 36251,
+      "second": 362,
+      "requests": 24231,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 435,
-      "requests": 37710,
+      "second": 378,
+      "requests": 25330,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 450,
-      "requests": 39172,
+      "second": 393,
+      "requests": 26397,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
-      "second": 465,
-      "requests": 40592,
+      "second": 409,
+      "requests": 27454,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 425,
+      "requests": 28544,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 440,
+      "requests": 29628,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 456,
+      "requests": 30613,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 471,
+      "requests": 31725,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     },
     {
       "second": 481,
-      "requests": 41975,
+      "requests": 32342,
       "errors": 0,
       "desired": 4,
       "in_service": 4
     }
   ],
   "total": {
-    "ok": 41975,
+    "ok": 32342,
     "errors": 0,
     "by_server": {
-      "i-06c66c187df8574c6": 18951,
-      "i-04ff9cc81dca9c44a": 18951,
-      "i-05ea944b69f49d1d0": 2081,
-      "i-0cd55f2504721e968": 1992
+      "i-02a41a6d13869dc5a": 13682,
+      "i-0e271ca5c78fb0fc0": 13680,
+      "i-0a1122b3128b0895f": 2661,
+      "i-0e3d10fe9783ae3ab": 2319
     }
   },
   "activities": [
     {
-      "time": "2026-12-17T12:15:39.128000+00:00",
-      "what": "Launching a new EC2 instance: i-0cd55f2504721e968",
+      "time": "2026-12-17T22:40:39.263000+00:00",
+      "what": "Launching a new EC2 instance: i-0a1122b3128b0895f",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T12:15:38.982000+00:00",
-      "what": "Launching a new EC2 instance: i-05ea944b69f49d1d0",
+      "time": "2026-12-17T22:40:39.188000+00:00",
+      "what": "Launching a new EC2 instance: i-0e3d10fe9783ae3ab",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T12:04:30.915000+00:00",
-      "what": "Launching a new EC2 instance: i-06c66c187df8574c6",
+      "time": "2026-12-17T22:04:44.083000+00:00",
+      "what": "Launching a new EC2 instance: i-02a41a6d13869dc5a",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T12:04:29.034000+00:00",
-      "what": "Terminating EC2 instance: i-0bc120886b5683497",
+      "time": "2026-12-17T22:04:42.280000+00:00",
+      "what": "Terminating EC2 instance: i-02a29c8800c41a5ff",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T12:02:28.578000+00:00",
-      "what": "Launching a new EC2 instance: i-04ff9cc81dca9c44a",
+      "time": "2026-12-17T22:01:48.426000+00:00",
+      "what": "Launching a new EC2 instance: i-0e271ca5c78fb0fc0",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T12:02:26.897000+00:00",
-      "what": "Terminating EC2 instance: i-08ed891e123903302",
+      "time": "2026-12-17T22:01:46.611000+00:00",
+      "what": "Terminating EC2 instance: i-006e9a508b0aa7a5a",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T11:59:43.452000+00:00",
-      "what": "Launching a new EC2 instance: i-0bc120886b5683497",
+      "time": "2026-12-17T21:36:46.345000+00:00",
+      "what": "Launching a new EC2 instance: i-02a29c8800c41a5ff",
       "status": "Successful"
     },
     {
-      "time": "2026-12-17T11:59:43.352000+00:00",
-      "what": "Launching a new EC2 instance: i-08ed891e123903302",
+      "time": "2026-12-17T21:36:44.543000+00:00",
+      "what": "Terminating EC2 instance: i-05ea944b69f49d1d0",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T21:34:38.602000+00:00",
+      "what": "Launching a new EC2 instance: i-006e9a508b0aa7a5a",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T21:34:36.993000+00:00",
+      "what": "Terminating EC2 instance: i-06c66c187df8574c6",
       "status": "Successful"
     }
   ]

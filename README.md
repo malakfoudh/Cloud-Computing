@@ -1,7 +1,10 @@
 # Risk-Adaptive Authentication for Zero-Trust Cloud Access (CS489 Phase 2)
 
-Every login gets a risk score from its **time, device, network and the user's past behaviour**. Extra
-verification (MFA) is asked **only when the risk is high**, and clear takeovers are blocked. The system runs on
+Every login gets a risk score from its **time, device, network and the user's past behaviour**. A learned model
+(logistic regression) scores it, and four hard rules sit on top and can only raise the answer: **new user**,
+**new country**, **new device** and **impossible travel** (over 900 km/h) ask for MFA. Five wrong passwords in an
+hour lock the account for five minutes. MFA is asked **only when the risk is high**, and clear takeovers are
+blocked. Every answer lists its reasons, and the time always comes from the server clock. The system runs on
 **AWS, Region eu-north-1 (Stockholm)**, and one CloudFormation template creates it.
 
 ![architecture](docs/architecture.png)
@@ -10,24 +13,68 @@ verification (MFA) is asked **only when the risk is high**, and clear takeovers 
 |---|---|---|
 | Network | **VPC** | 2 public and 2 private subnets in 2 Availability Zones, internet gateway, NAT gateway, endpoints for S3 and DynamoDB |
 | Batch | **EC2** `m7i-flex.large` | prepares the data, trains, tests; terminates itself after the job |
-| Live service | **EC2** `t3.micro` + **Application Load Balancer** + **Auto Scaling** | demo page and `POST /login-risk`; 2 to 4 servers |
+| Live service | **EC2** `t3.micro` + **Application Load Balancer** + **Auto Scaling** | demo page, `POST /login-risk` and the login site; 2 to 4 servers |
+| HTTPS | **CloudFront** | HTTPS for `/site` (browsers share their location only on HTTPS); adds the visitor's country, city and network, and a secret header `X-Origin-Verify` |
 | Storage | **S3** | raw and processed data, results, model, code |
-| State | **DynamoDB** | user profiles, IP activity, decisions |
+| State | **DynamoDB** | user profiles, IP activity, decisions, accounts of the login site (`rba-accounts`) |
 | Model publishing | **Lambda** | copies new profiles from S3 into DynamoDB |
 | Monitoring | **CloudWatch**, **SNS**, **Budgets** | dashboard, logs, 3 alarms, cost alert |
 | Access | **IAM** | one least-privilege role per part, one read-only user per member, no keys in the code |
 
 ## Results
 
-| Data | Method | Takeovers caught | False challenges | F1 |
-|---|---|---|---|---|
-| Public RBA dataset (sample) | baseline rules | 48 of 55 (87.3%) | 40.48% | 0.002 |
-| | proposed model | 49 of 55 (89.1%) | 42.53% | 0.002 |
-| Generated data | baseline rules | 235 of 256 (91.8%) | 0.41% | 0.578 |
-| | proposed model | 239 of 256 (93.4%) | 0.49% | 0.544 |
+Four policies are compared on the test split of each dataset: the baseline rules, the model alone, the hard rules
+alone, and the deployed policy **model + rules**. The model's step-up threshold is set on the validation split so
+that it challenges about as many real logins as the baseline; the block threshold is set so that no real
+validation login is blocked.
 
-On the public data the methods are tied (McNemar p = 1.0). On the generated data the model is better over five
-seeds (`results/significance.json`), but not significantly in the single main run. Details and limits are in the report.
+Generated data (256 takeovers and 78,116 legitimate logins in the test split):
+
+| Method | Takeovers caught | False challenges | F1 |
+|---|---|---|---|
+| Baseline rules | 235 of 256 (91.8%) | 0.41% | 0.578 |
+| Model only | 239 of 256 (93.4%) | 0.49% | 0.544 |
+| Rules only | 237 of 256 (92.6%) | 0.95% | 0.384 |
+| **Model + rules (deployed)** | 248 of 256 (96.9%) | 1.21% | 0.342 |
+
+Public RBA dataset sample (55 takeovers and 119,325 legitimate logins in the test split):
+
+| Method | Takeovers caught | False challenges | F1 |
+|---|---|---|---|
+| Baseline rules | 48 of 55 (87.3%) | 40.48% | 0.002 |
+| Model only | 49 of 55 (89.1%) | 42.53% | 0.002 |
+| Rules only | 48 of 55 (87.3%) | 40.48% | 0.002 |
+| **Model + rules (deployed)** | 49 of 55 (89.1%) | 53.22% | 0.002 |
+
+Each row is `main[<policy>]` in `results/metrics.json` (`TP`, `detection_rate`, `false_challenge_rate`, `f1`; 256 is
+`test_counts.ato`). The policies are `"Baseline (static rules)"`, `"Proposed model only (no rules)"`, `"Rules only"` and
+`"Proposed (model + rules)"`. Print the same table for both datasets from the JSON files, so it is always current:
+```bash
+.venv/bin/python - <<'EOF'
+import json
+KEYS = ["Baseline (static rules)", "Proposed model only (no rules)", "Rules only", "Proposed (model + rules)"]
+for name, path in (("Generated data", "results/metrics.json"), ("Public RBA dataset (sample)", "results/real_data/metrics.json")):
+    m = json.load(open(path)); n = m["test_counts"]["ato"]
+    print(f"\n{name}")
+    for k in KEYS:
+        r = m["main"][k]
+        print(f"  {k:32s} {r['TP']:4d} of {n} ({100 * r['detection_rate']:.1f}%)  "
+              f"false challenges {100 * r['false_challenge_rate']:.2f}%  F1 {r['f1']:.3f}")
+EOF
+```
+
+How to read it:
+* Model + rules catch the most takeovers, and ask real users for MFA noticeably more often than the baseline
+  (compare `false_challenge_rate` of the two rows). The gain is tested with an exact McNemar test on the same takeovers:
+  `results/significance.json`, `all_seeds` pools five seeds, and `results/metrics.json`, `uncertainty.mcnemar_exact_p`
+  is the single main run.
+* What each rule alone flags (takeovers / legitimate logins) is in `rule_stats` of `metrics.json`. New country is
+  efficient, impossible travel is expensive, and new device mostly helps against targeted attackers that copy the
+  victim's country. On the generated data new user and lockout never fire (no takeover is a first login, nobody types five
+  wrong passwords); on the public data they fire mostly on legitimate logins (new user: 23,617 first logins,
+  lockout: 21 logins). `tests/` and the live demo show what they are for.
+* On the public data there are only 55 takeovers in the test split, so read those differences with care; `results/real_data/metrics.json`
+  has the same keys. Details and limits are in the report.
 
 ## Data
 
@@ -71,9 +118,16 @@ Test without AWS:
 ```bash
 .venv/bin/python deploy/launch_ec2_job.py --real --wait
 ```
-5. Start the two web servers. The command prints the demo address.
+5. Start the two web servers. The command prints both addresses: the demo page (`http://...`, scenarios) and the login
+   site (`https://.../site`, through CloudFront).
 ```bash
 .venv/bin/python infra/stack.py live
+```
+6. Before every demo, put the demo users' profiles back to the trained ones. Approving MFA teaches a profile (the
+   "Travelling user" learns its new country and no longer steps up). The command uploads `results/model/profiles.json`
+   to S3 again, which starts the Lambda that writes the profiles into DynamoDB. Accounts made on the login site are not touched.
+```bash
+.venv/bin/python infra/stack.py reset-demo
 ```
 
 ## Which command makes which result
@@ -82,8 +136,11 @@ Test without AWS:
 |---|---|---|
 | Tables I, III, IV and Figs. 2, 4, 5 (generated) | step 2 | `results/metrics.json`, `results/seed_summary.json` |
 | Tables I, III, IV and Figs. 2, 3 (public) | steps 3 and 4 | `results/real_data/` |
-| Test over five seeds | `.venv/bin/python -m rba.significance` | `results/significance.json` |
-| Fig. 6, response time | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20` | `results/api_latency.json` |
+| Test over five seeds (model + rules against baseline) | `.venv/bin/python -m rba.significance` | `results/significance.json` |
+| Rule costs and benefits | step 2 (and 4 for public data) | `rules_ablation`, `rule_stats`, `lockout` in `metrics.json` |
+| Demo users back to trained state | `.venv/bin/python infra/stack.py reset-demo` | `s3://<bucket>/model/profiles.json` |
+| Fig. 6, response time (through CloudFront, the path users take) | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20 --url https://<cloudfront-domain>` | `results/api_latency.json` |
+| Why new device and not new IP or ASN (design check) | `.venv/bin/python -m rba.rule_candidates --processed s3://<bucket>/processed/events.csv.gz` | `results/rule_candidates.json` |
 | Fig. 7, scaling | `.venv/bin/python infra/scale_test.py` | `results/autoscaling.json` |
 | Fig. 1 | `.venv/bin/python docs/make_architecture.py` | `docs/architecture.png` |
 | All charts | `.venv/bin/python -m rba.plots` | `results/figures/` |
@@ -91,6 +148,31 @@ Test without AWS:
 
 The seed is 42 everywhere and library versions are pinned in `requirements-job.txt`. Every `metrics.json` records the
 EC2 instance, Region, AMI and library versions of its run. Times change a little between runs; detection results do not.
+
+## Login demo site
+
+A sign-up and login page to try the system with a real account. The address is the line `site:` printed by
+`.venv/bin/python infra/stack.py status` (and at the end of `live`); it ends in `/site` and uses HTTPS through a
+CloudFront distribution in front of the load balancer, because browsers share their location only on HTTPS.
+The site works only through that CloudFront address: the web servers reject `/site/*` calls that lack the secret
+`X-Origin-Verify` header, which only CloudFront adds, so nobody can forge the location headers by calling the load balancer directly.
+
+| Captured | Where | How |
+|---|---|---|
+| Latitude, longitude | your device | browser location permission; if you refuse, the approximate position of your network from CloudFront |
+| Browser, system, device type | your device | `navigator.userAgentData`, or the user-agent text |
+| Time | server | the decision service reads its own clock; a time sent by the page is ignored |
+| IP address, network (ASN), country, city | server | `CloudFront-Viewer-*` headers; never taken from the page |
+
+- Accounts are in the DynamoDB table `rba-accounts` (passwords stored as salted scrypt hashes). The risk engine sees the account as `site:<username>`.
+- A new account always gets a second-factor check on its first login. Impossible travel, a new country and a new device
+  (a browser family or system never used on the account; another version of the same browser does not count) also trigger it.
+  The page lists the reasons.
+- The second factor is simulated: the page shows the 6-digit code as an "SMS" (valid 5 minutes, 5 tries). A real system would send it to a phone.
+- 5 wrong passwords within an hour lock the account for 5 minutes; the password is not even checked while it is locked.
+- To try it: sign up, log in (STEP_UP: new user), enter the code, log in again (ALLOW), then log in from another browser
+  (new device) or fake a far-away position in the browser developer tools, Sensors (impossible travel).
+  Do not use a real password: it is a demo.
 
 ## Cost and clean-up
 
@@ -111,11 +193,11 @@ Delete everything after grading, including the data in S3:
 
 ```
 infra/      template.yaml (CloudFormation), stack.py (create, run, delete), scale_test.py
-rba/        fetch_real, generate_data, preprocess, scoring, engine, experiments, significance, plots, pipeline
-webapp/     server.py, the live service on the web servers
+rba/        fetch_real, generate_data, preprocess, scoring, engine, experiments, significance, plots, pipeline, rule_candidates
+webapp/     server.py (live service), accounts.py (accounts of the login demo site)
 lambda_fn/  handler.py, the decision logic used by the web servers
 deploy/     launch_ec2_job.py (EC2 jobs), load_test.py (response time)
-demo/       the demo page
+demo/       the demo page, and the sign-up and login site (site.html, site.js)
 results/    results of the AWS runs
 docs/       architecture picture, console screenshots, demo script
 report/     build_report.py and the report

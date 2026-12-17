@@ -1,97 +1,98 @@
 {
-  "run_id": "run-20261217-135133",
-  "total_seconds": 246.92,
+  "run_id": "run-20261218-000710",
+  "total_seconds": 278.75,
   "steps": [
     {
       "step": "generate",
-      "seconds": 10.09,
+      "seconds": 10.5,
       "cmd": "rba.generate_data --users 3000 --days 120 --seed 42 --out s3://rba-zt-152029016761-eu-north-1/raw/logins.csv.gz"
     },
     {
       "step": "preprocess",
-      "seconds": 9.64,
+      "seconds": 9.82,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/raw/logins.csv.gz --out s3://rba-zt-152029016761-eu-north-1/processed"
     },
     {
       "step": "experiments",
-      "seconds": 50.0,
+      "seconds": 59.2,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/processed --out results --scaling"
     },
     {
       "step": "seed 1: generate",
-      "seconds": 9.58,
+      "seconds": 9.61,
       "cmd": "rba.generate_data --users 3000 --days 120 --seed 1 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/raw.csv.gz"
     },
     {
       "step": "seed 1: preprocess",
-      "seconds": 9.32,
+      "seconds": 9.35,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed"
     },
     {
       "step": "seed 1: experiments",
-      "seconds": 24.9,
+      "seconds": 30.15,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-1/processed --out results/seeds/seed-1"
     },
     {
       "step": "seed 2: generate",
-      "seconds": 9.67,
+      "seconds": 10.19,
       "cmd": "rba.generate_data --users 3000 --days 120 --seed 2 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/raw.csv.gz"
     },
     {
       "step": "seed 2: preprocess",
-      "seconds": 9.43,
+      "seconds": 9.82,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed"
     },
     {
       "step": "seed 2: experiments",
-      "seconds": 24.84,
+      "seconds": 29.63,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-2/processed --out results/seeds/seed-2"
     },
     {
       "step": "seed 3: generate",
-      "seconds": 9.75,
+      "seconds": 10.08,
       "cmd": "rba.generate_data --users 3000 --days 120 --seed 3 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/raw.csv.gz"
     },
     {
       "step": "seed 3: preprocess",
-      "seconds": 9.43,
+      "seconds": 9.83,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed"
     },
     {
       "step": "seed 3: experiments",
-      "seconds": 24.43,
+      "seconds": 29.03,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-3/processed --out results/seeds/seed-3"
     },
     {
       "step": "seed 4: generate",
-      "seconds": 9.89,
+      "seconds": 10.33,
       "cmd": "rba.generate_data --users 3000 --days 120 --seed 4 --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/raw.csv.gz"
     },
     {
       "step": "seed 4: preprocess",
-      "seconds": 9.53,
+      "seconds": 9.88,
       "cmd": "rba.preprocess --raw s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/raw.csv.gz --out s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed"
     },
     {
       "step": "seed 4: experiments",
-      "seconds": 25.62,
+      "seconds": 30.46,
       "cmd": "rba.experiments --processed s3://rba-zt-152029016761-eu-north-1/seeds/seed-4/processed --out results/seeds/seed-4"
     },
     {
       "step": "figures",
-      "seconds": 0.81,
+      "seconds": 0.87,
       "cmd": "rba.plots --results results"
     }
   ],
   "args": {
     "bucket": "rba-zt-152029016761-eu-north-1",
     "local": false,
-    "run_id": "run-20261217-135133",
+    "run_id": "run-20261218-000710",
     "users": 3000,
     "days": 120,
     "seed": 42,
     "scaling": true,
     "skip_generate": false,
+    "real": false,
     "extra_seeds": [
       1,
       2,
@@ -99,5 +100,5 @@
       4
     ]
   },
-  "started": "2026-12-17T11:52:36Z"
+  "started": "2026-12-17T22:08:17Z"
 }
