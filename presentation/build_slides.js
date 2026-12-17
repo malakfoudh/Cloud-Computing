@@ -159,7 +159,7 @@ s.addChart(pres.charts.BAR, [{ name: "Web servers", labels: mins.map(String), va
 
 // 11
 sec("Demo and conclusion");
-s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. Also show which server answered. For the travelling user, click User passed MFA to show that the system learns. If the internet fails, show the saved screenshots.");
+s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. Also show which server answered. Do not click User passed MFA before or during the demo: the system learns from it, and the travelling user then gets ALLOW. If the internet fails, show the saved screenshots.");
 [["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "Strange device and network, wrong passwords before", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
   const y = 1.75 + i * 1.2; card(s, 0.6, y, 12.1, 1.0); dot(s, 0.85, y + 0.2, String(i + 1), C.text2);
   txt(s, a, { x: 1.75, y, w: 3.6, h: 1.0, fontSize: 18, bold: true, color: C.text2, valign: "middle" }); txt(s, b, { x: 5.4, y, w: 4.2, h: 1.0, valign: "middle" });
