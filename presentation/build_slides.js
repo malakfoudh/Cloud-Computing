@@ -77,14 +77,14 @@ s.addShape(S.rightArrow, { x: 8.4, y: 3.6, w: 0.6, h: 0.4, fill: { color: C.acce
 });
 
 // 4
-s = add("Simple rules against a guard that weighs all clues", "STUDENT 3. The baseline is a simple rule: is the country new, or is the device new? Our approach looks at all clues together. Behaviour clues ask how unusual something is for this user. Context clues look at things like impossible travel. A machine learning model, logistic regression, learned how important each clue is. We force the weights to be positive, so a suspicious clue can never lower the risk.");
+s = add("Simple rules against a guard that weighs all clues", "STUDENT 3. The baseline is a simple rule: is the country new, or is the device new? Our approach looks at all clues together. Behaviour clues ask how unusual something is for this user. Context clues look at the situation, like how fast the user would have travelled, or many accounts on one IP. A machine learning model, logistic regression, learned how important each clue is. It found that some clues, like impossible travel and wrong passwords before, did not help on our data, so their weight became zero. The strongest clues are a new network and a new provider. We force the weights to be positive, so a suspicious clue can never lower the risk.");
 card(s, 0.6, 1.8, 4.6, 4.6); txt(s, "Baseline: simple guard", { x: 0.95, y: 2.1, w: 4, h: 0.4, fontSize: 20, bold: true, color: C.accent2 });
 txt(s, ["New country?", "New device?", "First login?"].map((t, i) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: i < 2, paraSpaceAfter: 8 } })), { x: 0.95, y: 2.75, w: 3.9, h: 1.5, fontSize: 18 });
 txt(s, "Any yes: ask for extra proof. It can never block.", { x: 0.95, y: 4.9, w: 3.9, h: 1.0 });
 card(s, 5.6, 1.8, 7.1, 4.6); txt(s, "Proposed: smart guard", { x: 5.95, y: 2.1, w: 6.4, h: 0.4, fontSize: 20, bold: true, color: C.accent1 });
 const col = (h, items, x) => { txt(s, h, { x, y: 2.75, w: 3.0, h: 0.35, bold: true }); txt(s, items.map((t, i) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: i < items.length - 1, paraSpaceAfter: 5 } })), { x, y: 3.2, w: 3.0, h: 1.6 }); };
 col("Unusual for this user?", ["Network and ISP", "Country", "Browser and device", "Time of day"], 5.95);
-col("Suspicious situation?", ["Impossible travel", "Many accounts on one IP", "Wrong passwords before", "Little or old history"], 9.3);
+col("Suspicious situation?", ["Travel speed since last login", "Many accounts on one IP", "Long time since last login"], 9.3);
 txt(s, "Logistic regression learns how much each clue counts and gives one score. A suspicious clue can never lower the risk.", { x: 5.95, y: 5.1, w: 6.4, h: 0.9 });
 
 // 5
@@ -148,7 +148,7 @@ txt(s, [`Thieves only our guard caught: ${sig.only_proposed_caught}. Only the si
 const tl = scale.timeline, up = tl.find((r) => r.in_service === 4).second / 60;
 const serversAt = (min) => tl.filter((r) => r.second <= min * 60 + 10).pop().in_service;
 const mins = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-s = add("Under load, AWS added two servers by itself", `STUDENT 2. We sent logins without stopping for ${scale.minutes} minutes, about ${(scale.total.ok / scale.minutes / 1000).toFixed(1)} thousand every minute. We started with two servers. After ${up.toFixed(1)} minutes four servers were working. Nobody clicked anything: Auto Scaling did it. Later it went back to two. There were zero errors. It takes about five minutes because AWS first waits to be sure that the load is really high. The system costs about 11 US cents per hour, and we delete it after the project.`);
+s = add("Under load, AWS added two servers by itself", `STUDENT 2. We sent logins without stopping for ${scale.minutes} minutes, about ${(scale.total.ok / scale.minutes / 1000).toFixed(1)} thousand every minute. We started with two servers. After ${up.toFixed(1)} minutes four servers were working. Nobody clicked anything: Auto Scaling did it. There were zero errors. It takes about five minutes because AWS first waits to be sure that the load is really high. The system costs about 11 US cents per hour, and we delete it after the project.`);
 const load = lat.reduce((a, r) => a + r.requests, 0), bad = lat.reduce((a, r) => a + r.errors, 0);
 if (scale.total.errors || bad) throw new Error("the slide says 0 errors");
 [[n(scale.total.ok), "logins answered in 8 minutes, 0 errors"], [(lat[0].p50_ms / 1000).toFixed(2) + " s", "typical answer time, over the internet"], ["$0.11", "per hour with two web servers (estimate)"]].forEach(([a, b], i) => {
@@ -159,8 +159,8 @@ s.addChart(pres.charts.BAR, [{ name: "Web servers", labels: mins.map(String), va
 
 // 11
 sec("Demo and conclusion");
-s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. Also show which server answered. Do not click User passed MFA before or during the demo: the system learns from it, and the travelling user then gets ALLOW. If the internet fails, show the saved screenshots.");
-[["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "Strange device and network, wrong passwords before", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
+s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. Also show which server answered. Do not click User passed MFA before or during the demo: the system learns from it, and the travelling user then gets ALLOW. The travelling user is close to the block line, so say: it asks for proof, it does not block. If the internet fails, show the saved screenshots.");
+[["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "New network, country, browser and system", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
   const y = 1.75 + i * 1.2; card(s, 0.6, y, 12.1, 1.0); dot(s, 0.85, y + 0.2, String(i + 1), C.text2);
   txt(s, a, { x: 1.75, y, w: 3.6, h: 1.0, fontSize: 18, bold: true, color: C.text2, valign: "middle" }); txt(s, b, { x: 5.4, y, w: 4.2, h: 1.0, valign: "middle" });
   s.addText(c, { shape: S.roundRect, rectRadius: 0.1, x: 9.8, y: y + 0.2, w: 2.65, h: 0.6, fill: { color: k }, color: C.background1, bold: true, fontSize: 14, align: "center", valign: "middle", margin: 0 });
