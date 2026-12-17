@@ -8,7 +8,7 @@ const team = j("team.json");
 const who = (i) => team[i - 1].name;
 // "STUDENT 3 and 4" in the notes becomes the first names
 const named = (t) => t.replace(/STUDENT (\d)(?: and (\d))?/g, (_, a, b) => [a, b].filter(Boolean).map((i) => who(i).toUpperCase()).join(" and "));
-const lat = j("results/lambda_latency.json").levels, scale = j("results/autoscaling.json"), sig = j("results/significance.json").all_seeds;
+const lat = j("results/api_latency.json").levels, scale = j("results/autoscaling.json"), sig = j("results/significance.json").all_seeds;
 const pub = j("results/real_data/metrics.json"), pds = j("results/real_data/dataset_summary.json"), file = j("results/real_data/real_data_summary.json").full;
 const B = m.main["Baseline (static rules)"], P = m.main["Proposed (learned risk model)"], L = m.main["Proposed, low-friction (max-F1)"];
 const VB = pub.main["Baseline (static rules)"], VP = pub.main["Proposed (learned risk model)"], nPub = pub.test_counts.ato, nGen = m.test_counts.ato;

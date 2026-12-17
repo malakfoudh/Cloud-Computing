@@ -1,12 +1,12 @@
-"""Measure the live risk API (HTTPS endpoint -> Lambda -> state store) under load.
+"""Measure the live risk API (load balancer -> EC2 web servers -> DynamoDB) under load.
 
 Replays real login contexts from the test split against POST /login-risk at
 increasing concurrency and records end-to-end latency percentiles, the
-server-side compute time reported by Lambda, throughput and errors.
+compute time reported by the web server, throughput and errors.
 
 Usage:
     python deploy/load_test.py --requests 300 --levels 1 5 10 20
-Writes results/lambda_latency.json (picked up by rba.plots and the report).
+Writes results/api_latency.json (picked up by rba.plots and the report).
 """
 import argparse
 import json
@@ -84,16 +84,16 @@ def main():
         row = {"concurrency": c, "requests": len(batch), "errors": len(batch) - len(ok),
                "p50_ms": round(pct(lat, 50), 1), "p95_ms": round(pct(lat, 95), 1),
                "p99_ms": round(pct(lat, 99), 1), "mean_ms": round(statistics.mean(lat), 1),
-               "lambda_server_p50_ms": round(pct(srv, 50), 1),
+               "server_p50_ms": round(pct(srv, 50), 1),
                "throughput_rps": round(len(ok) / wall, 1), "decisions": dec}
         levels.append(row)
         print(json.dumps(row), flush=True)
     result = {"api_url": out["api_url"], "region": out["region"],
               "measured": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "levels": levels}
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    with open(os.path.join(ROOT, "results", "lambda_latency.json"), "w") as f:
+    with open(os.path.join(ROOT, "results", "api_latency.json"), "w") as f:
         json.dump(result, f, indent=2)
-    print("saved -> results/lambda_latency.json")
+    print("saved -> results/api_latency.json")
 
 
 if __name__ == "__main__":

@@ -83,7 +83,7 @@ Test without AWS:
 | Tables I, III, IV and Figs. 2, 4, 5 (generated) | step 2 | `results/metrics.json`, `results/seed_summary.json` |
 | Tables I, III, IV and Figs. 2, 3 (public) | steps 3 and 4 | `results/real_data/` |
 | Test over five seeds | `.venv/bin/python -m rba.significance` | `results/significance.json` |
-| Fig. 6, response time | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20` | `results/lambda_latency.json` (old file name; it measures the EC2 service) |
+| Fig. 6, response time | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20` | `results/api_latency.json` |
 | Fig. 7, scaling | `.venv/bin/python infra/scale_test.py` | `results/autoscaling.json` |
 | Fig. 1 | `.venv/bin/python docs/make_architecture.py` | `docs/architecture.png` |
 | All charts | `.venv/bin/python -m rba.plots` | `results/figures/` |
@@ -114,7 +114,7 @@ infra/      template.yaml (CloudFormation), stack.py (create, run, delete), scal
 rba/        fetch_real, generate_data, preprocess, scoring, engine, experiments, significance, plots, pipeline
 webapp/     server.py, the live service on the web servers
 lambda_fn/  handler.py, the decision logic used by the web servers
-deploy/     launch_ec2_job.py (EC2 jobs), load_test.py; the other files belong to an earlier version
+deploy/     launch_ec2_job.py (EC2 jobs), load_test.py (response time)
 demo/       the demo page
 results/    results of the AWS runs
 docs/       architecture picture, console screenshots, demo script

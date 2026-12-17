@@ -12,7 +12,6 @@ demo/config.js
 scored_logins.csv.gz
 # original screenshots show a personal email; cropped copies are in docs/evidence/
 screenshots/
-.claude/
 node_modules/
 # large, recreated by: python deploy/launch_ec2_job.py --real
 results/real_data/model/profiles.json

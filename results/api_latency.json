@@ -11,7 +11,7 @@
       "p95_ms": 259.2,
       "p99_ms": 334.1,
       "mean_ms": 196.0,
-      "lambda_server_p50_ms": 18.2,
+      "server_p50_ms": 18.2,
       "throughput_rps": 5.1,
       "decisions": {
         "ALLOW": 299,
@@ -26,7 +26,7 @@
       "p95_ms": 249.4,
       "p99_ms": 315.0,
       "mean_ms": 191.5,
-      "lambda_server_p50_ms": 19.4,
+      "server_p50_ms": 19.4,
       "throughput_rps": 25.8,
       "decisions": {
         "ALLOW": 300
@@ -40,7 +40,7 @@
       "p95_ms": 323.8,
       "p99_ms": 422.7,
       "mean_ms": 213.0,
-      "lambda_server_p50_ms": 23.3,
+      "server_p50_ms": 23.3,
       "throughput_rps": 46.4,
       "decisions": {
         "ALLOW": 298,
@@ -55,7 +55,7 @@
       "p95_ms": 263.0,
       "p99_ms": 340.2,
       "mean_ms": 212.9,
-      "lambda_server_p50_ms": 30.6,
+      "server_p50_ms": 30.6,
       "throughput_rps": 90.1,
       "decisions": {
         "ALLOW": 299,

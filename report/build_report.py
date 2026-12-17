@@ -207,7 +207,7 @@ def load(results):
         with open(os.path.join(results, name)) as f:
             return json.load(f)
     return {"gen": j("metrics.json"), "gen_ds": j("dataset_summary.json"), "gen_log": j("pipeline_log.json"),
-            "seeds": j("seed_summary.json"), "api": j("lambda_latency.json"), "scale": j("autoscaling.json"), "sig": j("significance.json"),
+            "seeds": j("seed_summary.json"), "api": j("api_latency.json"), "scale": j("autoscaling.json"), "sig": j("significance.json"),
             "pub": j("real_data/metrics.json"), "pub_ds": j("real_data/dataset_summary.json"),
             "pub_log": j("real_data/pipeline_log.json"), "file": j("real_data/real_data_summary.json")}
 
@@ -579,7 +579,7 @@ def build(results, out_path):
     cap = caption_after(pic, fig2, "Fig. 5.", "Batch time on the EC2 worker for growing numbers of logins (labels: logins per second).")
     p = para_after(cap, (
         f"*Live service.* We sent {sum(r['requests'] for r in lv):,} test logins from outside AWS, with {sum(r['errors'] for r in lv) or 'no'} errors. The median answer took "
-        f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 6); about {last['lambda_server_p50_ms']:.0f} ms of that is "
+        f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 6); about {last['server_p50_ms']:.0f} ms of that is "
         "spent in the server, the rest is mostly the internet path."), like=body_like)
     pic = picture_par(p, os.path.join(figs, "fig_api_latency.png"), 3.1)
     cap = caption_after(pic, fig2, "Fig. 6.", "Response time of the live service for 1 to 20 clients at the same time (median and 95th percentile).")

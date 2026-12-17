@@ -96,7 +96,7 @@ def save_outputs(sess):
 
 
 def upload_code(sess, out):
-    from aws_setup import code_bundle
+    from launch_ec2_job import code_bundle
     s3 = sess.client("s3")
     s3.put_object(Bucket=out["bucket"], Key="code/rba_code.zip", Body=code_bundle())
     s3.put_object(Bucket=out["bucket"], Key="code/web.zip", Body=web_zip())

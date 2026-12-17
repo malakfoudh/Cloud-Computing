@@ -6,20 +6,22 @@ uploads results + its own log to s3://BUCKET/results/RUN_ID/ and terminates
 itself (InstanceInitiatedShutdownBehavior=terminate), so no idle cost remains.
 
 Usage:
-    python deploy/launch_ec2_job.py --wait   # t3.medium on AWS Academy, m7i-flex.large elsewhere
+    python deploy/launch_ec2_job.py --wait
     python deploy/launch_ec2_job.py --instance-type t3.xlarge --wait
 """
 import argparse
+import io
 import json
 import os
 import time
+import zipfile
 
 import boto3
 from botocore.exceptions import ClientError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# same size as t3.large (2 vCPU, 8 GiB) and allowed on AWS Free plan accounts
+# 2 vCPU, 8 GiB, allowed on AWS Free plan accounts
 FREE_PLAN_TYPE = "m7i-flex.large"
 
 USER_DATA = """#!/bin/bash
@@ -47,6 +49,19 @@ cat > /root/cwagent.json <<'CW'
 CW
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/root/cwagent.json
 """
+
+
+def code_bundle():
+    """Zip of the rba package + job requirements, for the EC2 worker."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for d, _, files in os.walk(os.path.join(ROOT, "rba")):
+            for f in files:
+                if f.endswith(".py"):
+                    p = os.path.join(d, f)
+                    z.write(p, os.path.relpath(p, ROOT))
+        z.write(os.path.join(ROOT, "requirements-job.txt"), "requirements-job.txt")
+    return buf.getvalue()
 
 
 def latest_al2023(ssm):
@@ -85,9 +100,9 @@ def launch(ec2, instance_type, **kw):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--instance-type", help="default: t3.medium on AWS Academy, else m7i-flex.large")
+    ap.add_argument("--instance-type", default=FREE_PLAN_TYPE)
     ap.add_argument("--instance-profile",
-                    help="IAM instance profile with S3 access (default: the one chosen by aws_setup.py)")
+                    help="IAM instance profile with S3 access (default: the one of the CloudFormation stack)")
     ap.add_argument("--run-id", default=time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--users", type=int, default=3000)
     ap.add_argument("--days", type=int, default=120)
@@ -103,8 +118,6 @@ def main():
     out = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
     sess = boto3.Session(region_name=out["region"])
     ec2, s3 = sess.client("ec2"), sess.client("s3")
-    academy = out.get("account_type") == "academy"  # Sandbox limits: up to t3.medium, gp2 volumes only
-    a.instance_type = a.instance_type or ("t3.medium" if academy else FREE_PLAN_TYPE)
     extra = (f"--users {a.users} --days {a.days} --seed {a.seed} --extra-seeds 1 2 3 4"
              + ("" if a.no_scaling else " --scaling"))
     logs = CLOUDWATCH_LOGS.format(group=out["log_group"], run_id=a.run_id) if out.get("log_group") else ""
@@ -121,11 +134,10 @@ def main():
     r, a.instance_type = launch(
         ec2, a.instance_type, ImageId=a.ami or latest_al2023(sess.client("ssm")),
         MinCount=1, MaxCount=1, UserData=ud, **network,
-        IamInstanceProfile={"Name": a.instance_profile or out.get("instance_profile", "LabInstanceProfile")},
+        IamInstanceProfile={"Name": a.instance_profile or out["instance_profile"]},
         InstanceInitiatedShutdownBehavior="terminate",
         MetadataOptions={"HttpTokens": "required", "HttpEndpoint": "enabled"},  # IMDSv2 only
-        BlockDeviceMappings=[{"DeviceName": "/dev/xvda", "Ebs": {"VolumeSize": 16, "VolumeType": "gp2" if academy else "gp3",
-                                                                 "Encrypted": True}}],
+        BlockDeviceMappings=[{"DeviceName": "/dev/xvda", "Ebs": {"VolumeSize": 16, "VolumeType": "gp3", "Encrypted": True}}],
         TagSpecifications=[{"ResourceType": "instance", "Tags": [
             {"Key": "Name", "Value": "rba-experiment-runner"}, {"Key": "run-id", "Value": a.run_id}]}])
     iid = r["Instances"][0]["InstanceId"]

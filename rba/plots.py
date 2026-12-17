@@ -192,7 +192,7 @@ def main():
     comparison(m, out)
     by_attack(m, out)
     scaling(m, out)
-    lat_path = os.path.join(a.results, "lambda_latency.json")
+    lat_path = os.path.join(a.results, "api_latency.json")
     if os.path.exists(lat_path):
         api_latency(json.load(open(lat_path)), out)
     scale_path, real = os.path.join(a.results, "autoscaling.json"), os.path.join(a.results, "real_data", "metrics.json")

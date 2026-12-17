@@ -1,6 +1,6 @@
-"""AWS Lambda: real-time risk-adaptive authentication decision API.
+"""Real-time risk-adaptive authentication decision service.
 
-Routes (API Gateway HTTP API or Lambda Function URL, payload v2):
+Routes (called by webapp/server.py on the web servers):
   POST /login-risk   body = login context after a correct password
                      -> {"decision": ALLOW|STEP_UP|BLOCK, "risk": 0-100, ...}
   POST /login-failed body = {"user_id", "ip"}  (records a failed password attempt)
