@@ -170,15 +170,39 @@ txt(s, "Both are stored in S3. Split by time: train on the oldest logins, test o
 
 // 10
 sec("Results");
-const axis = { catAxisLabelFontFace: "+mn-lt", valAxisLabelFontFace: "+mn-lt", dataLabelFontFace: "+mn-lt", legendFontFace: "+mn-lt", titleFontFace: "+mn-lt", catAxisLabelFontSize: 14, dataLabelFontSize: 14, legendFontSize: 14, titleFontSize: 16, titleColor: C.text2,
-  catAxisLabelColor: C.text1, dataLabelColor: C.text1, legendColor: C.text1, valAxisHidden: true, valAxisMinVal: 0, valGridLine: { style: "none" }, catGridLine: { style: "none" }, showLegend: true, legendPos: "b", showTitle: true, showValue: true, dataLabelPosition: "outEnd", barDir: "col", chartColors: [C.accent2, C.accent1] };
+// bar chart drawn from shapes (native charts render blank in Keynote)
+const barChart = (s, { x, y, w, h, title, groups, series, colors, max, fmt = String, legend = true }) => {
+  const k = series.length, showLegend = legend && k > 1;
+  const titleH = 0.45, labelH = 0.3, catH = 0.6, legH = showLegend ? 0.4 : 0;
+  const top = y + titleH + labelH, base = y + h - catH - legH, plotH = base - top;
+  const cw = w / groups.length, bw = cw / (k + 1);
+  txt(s, title, { x, y, w, h: titleH, fontSize: 16, bold: true, color: C.text2, valign: "middle" });
+  groups.forEach((g, gi) => {
+    const x0 = x + gi * cw + bw / 2;
+    series.forEach((se, si) => {
+      const v = se.values[gi], bh = Math.max(0, v / max * plotH), bx = x0 + si * bw;
+      if (bh > 0) s.addShape(S.rect, { x: bx, y: base - bh, w: bw, h: bh, fill: { color: colors[si] }, line: { color: colors[si], width: 0 }, objectName: "Bar" });
+      txt(s, fmt(v), { x: bx - 0.1, y: base - bh - labelH, w: bw + 0.2, h: labelH, fontSize: 12, align: "center", valign: "bottom", fit: "none" });
+    });
+    txt(s, g, { x: x + gi * cw, y: base + 0.08, w: cw, h: catH - 0.08, fontSize: 13, align: "center" });
+  });
+  s.addShape(S.line, { x, y: base, w, h: 0, line: { color: C.accent6, width: 1.5 }, objectName: "Baseline" });
+  if (showLegend) {
+    const lw = w / k, ly = y + h - legH + 0.08;
+    series.forEach((se, si) => {
+      const lx = x + si * lw;
+      s.addShape(S.rect, { x: lx, y: ly + 0.07, w: 0.16, h: 0.16, fill: { color: colors[si] }, line: { color: colors[si], width: 0 }, objectName: "Legend key" });
+      txt(s, se.name, { x: lx + 0.24, y: ly, w: lw - 0.28, h: 0.3, fontSize: 12, valign: "middle" });
+    });
+  }
+};
 const h = (t) => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.text2 } } });
 const grid = { fontSize: 14, color: C.text1, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent6 } };
 const POL = [["Simple rules (baseline)", "base", "Simple"], ["Model only", "model", "Model"], ["Rules only", "rules", "Rules"], ["Model + rules (ours)", "both", "Both"]];
 const pubSet = { base: VB, model: VMO, rules: VRO, both: VP }, genSet = { base: B, model: MO, rules: RO, both: P };
 const firstShare = pub.uncertainty.first_login.baseline.legit / pub.uncertainty.all.baseline.legit;
 s = add("Four ways to guard a login: what each catches and costs", `STUDENT 3. We compare four guards on both datasets. The simple rules, our model alone, the hard rules alone, and the model with the rules, which is what runs live. The model is set to ask for a phone code about as often as the simple rules do. On the public data the model with rules caught ${VP.TP} of ${nPub} thieves and the simple rules caught ${VB.TP}. The simple rules challenge ${pc(VB.false_challenge_rate)} of real logins, our guard ${pc(VP.false_challenge_rate)}. Many people log in for the first time there, ${pc(firstShare, 0)} of the real logins, so there is no history and both guards must ask. On our own data we caught ${P.TP} of ${nGen} against ${B.TP}, and we challenged ${pc(P.false_challenge_rate, 2)} of real logins against ${pc(B.false_challenge_rate, 2)}. The model alone caught ${MO.TP}, the hard rules alone ${RO.TP}. We show everything, also where it is not better.`);
-s.addChart(pres.charts.BAR, POL.map(([name, k]) => ({ name, labels: ["Public data", "Our generated data"], values: [r1(pubSet[k].detection_rate), r1(genSet[k].detection_rate)] })), { ...axis, chartColors: [C.accent2, C.accent6, C.accent5, C.accent1], dataLabelFontSize: 12, legendFontSize: 12, x: 0.5, y: 1.55, w: 6.8, h: 4.6, title: "Thief logins caught (%), higher is better", valAxisMaxVal: 110, dataLabelFormatCode: "0.0", altText: "Share of takeovers caught on both datasets by the four policies" });
+barChart(s, { x: 0.5, y: 1.55, w: 6.8, h: 4.6, title: "Thief logins caught (%), higher is better", groups: ["Public data", "Our generated data"], series: POL.map(([name, k]) => ({ name, values: [r1(pubSet[k].detection_rate), r1(genSet[k].detection_rate)] })), colors: [C.accent2, C.accent6, C.accent5, C.accent1], max: 110, fmt: (v) => v.toFixed(1) });
 txt(s, "Real logins challenged, lower is better", { x: 7.6, y: 1.65, w: 5.2, h: 0.4, bold: true, color: C.text2 });
 s.addTable([[h(""), h("Simple"), h("Model"), h("Rules"), h("Both")], ["Public", ...POL.map(([, k]) => pc(pubSet[k].false_challenge_rate))], ["Ours", ...POL.map(([, k]) => pc(genSet[k].false_challenge_rate, 2))]], { ...grid, fontSize: 13, x: 7.6, y: 2.15, w: 5.1, colW: [0.9, 1.05, 1.05, 1.05, 1.05], rowH: 0.55 });
 txt(s, bullets([`Public data: ours ${VP.TP}, simple ${VB.TP} of ${nPub} thieves (${fmtP(pub.uncertainty.mcnemar_exact_p)}).`, `Our data: ours ${P.TP}, simple ${B.TP} of ${nGen} thieves.`, `Ours asks ${more(P.FP, B.FP)} as many real users on our data, ${more(VP.FP, VB.FP)} on public data.`], 8), { x: 7.6, y: 4.1, w: 5.1, h: 2.0, fontSize: 15 });
@@ -190,7 +214,7 @@ const quiet = RULES.filter(([, k]) => [m].every((d) => d.rule_stats[k].takeovers
 const rs = m.rule_stats, vrs = pub.rule_stats;
 if (quiet.join() !== "New user,Lockout") throw new Error("the rules slide says new user and lockout never fire in the generated test data: " + JSON.stringify({ quiet }));
 s = add("Each rule has a price: new country is cheap, travel is not", `STUDENT 3. We counted what each rule alone catches and how many real users it disturbs. On our data the new country rule flagged ${rs.rule_new_country.takeovers} thief logins and disturbed ${rs.rule_new_country.legit} real logins. That is a good deal. The new device rule flagged ${rs.rule_new_device.takeovers} thief logins and disturbed ${rs.rule_new_device.legit} real logins; it is the one that helps against targeted attackers who copy the victim's country. The impossible travel rule flagged ${rs.rule_impossible_travel.takeovers} thief logins but disturbed ${rs.rule_impossible_travel.legit} real logins, because a position from the network is noisy. That is expensive. On our data the new user rule and the lockout never fire: no thief logs in as a first login and nobody types five wrong passwords. On the public data they do fire, but mostly on real users: the new user rule flagged ${vrs.rule_new_user.takeovers} thief logins and ${n(vrs.rule_new_user.legit)} real first logins, and the lockout stopped ${vrs.locked.legit} real logins and ${vrs.locked.takeovers} thief logins. So we show their value with tests and in the live demo. On the public data the new country rule flagged ${vrs.rule_new_country.takeovers} and disturbed ${n(vrs.rule_new_country.legit)}.`);
-s.addChart(pres.charts.BAR, [["Thief logins flagged", "takeovers"], ["Real logins challenged", "legit"]].map(([name, k]) => ({ name, labels: RULES.map(([a]) => a), values: RULES.map(([, key]) => rs[key][k]) })), { ...axis, chartColors: [C.accent1, C.accent2], x: 0.5, y: 1.55, w: 6.8, h: 4.6, title: "Our data: what each rule flags", valAxisMaxVal: Math.ceil(1.15 * Math.max(...RULES.map(([, k]) => Math.max(rs[k].takeovers, rs[k].legit)))), dataLabelFormatCode: "0", altText: "Generated data: thief logins and real logins flagged by each rule" });
+barChart(s, { x: 0.5, y: 1.55, w: 6.8, h: 4.6, title: "Our data: what each rule flags", groups: RULES.map(([a]) => a), series: [["Thief logins flagged", "takeovers"], ["Real logins challenged", "legit"]].map(([name, k]) => ({ name, values: RULES.map(([, key]) => rs[key][k]) })), colors: [C.accent1, C.accent2], max: Math.ceil(1.15 * Math.max(...RULES.map(([, k]) => Math.max(rs[k].takeovers, rs[k].legit)))), fmt: (v) => String(Math.round(v)) });
 txt(s, "Public data: what each rule flags", { x: 7.6, y: 1.65, w: 5.2, h: 0.4, bold: true, color: C.text2 });
 s.addTable([[h(""), h("Thieves"), h("Real")], ...RULES.map(([a, k]) => [a, n(vrs[k].takeovers), n(vrs[k].legit)])], { ...grid, x: 7.6, y: 2.15, w: 5.1, colW: [2.5, 1.3, 1.3], rowH: 0.42 });
 txt(s, bullets([`New country: ${rs.rule_new_country.takeovers} thieves for ${rs.rule_new_country.legit} real logins (our data).`, `New device: ${rs.rule_new_device.takeovers} thieves for ${rs.rule_new_device.legit} real logins.`, `Impossible travel: ${rs.rule_impossible_travel.takeovers} thieves for ${rs.rule_impossible_travel.legit} real logins.`, `New user and lockout: silent on our data; on public data mostly real users (${n(vrs.rule_new_user.legit)} first logins, ${vrs.locked.legit} lockouts).`], 8), { x: 7.6, y: 4.85, w: 5.1, h: 1.9, fontSize: 13 });
@@ -200,7 +224,7 @@ txt(s, "Logins flagged by each rule alone. The rules can overlap, so the rows do
 const SEEDP = [["Simple", "baseline"], ["Model", "modelonly"], ["Rules", "rulesonly"], ["Both", "proposed"]];
 const pm = (a, d = 1) => `${(100 * a.mean).toFixed(d)} ± ${(100 * a.std).toFixed(d)}`;
 s = add(sig.mcnemar_exact_p < 0.05 ? `Over ${nRuns} runs, model + rules catch more takeovers` : `Over ${nRuns} runs, the gain is not significant`, `STUDENT 3. This slide is only about our generated data. One run can be luck, so we made ${nRuns} different datasets. On average the model with rules caught ${pc(seeds.proposed_detection.mean)} of thieves against ${pc(seeds.baseline_detection.mean)} for the simple rules, and challenged ${pc(seeds.proposed_fcr.mean, 2)} of real logins against ${pc(seeds.baseline_fcr.mean, 2)}. For the same thieves, over all runs, only our guard caught ${sig.only_proposed_caught} and only the simple rules caught ${sig.only_baseline_caught}. The McNemar test gives ${fmtP(sig.mcnemar_exact_p)}, so the gain is ${sigWord(sig.mcnemar_exact_p)} when we pool all runs. In the main run alone it is ${sigWord(m.uncertainty.mcnemar_exact_p)}, ${fmtP(m.uncertainty.mcnemar_exact_p)}. For targeted attacks, where the thief copies the victim's country and device, all guards catch about half or less. There were only ${at.targeted.n} of these in the test, so this number is uncertain.`);
-s.addChart(pres.charts.BAR, [["Simple rules", "baseline"], ["Model only", "proposed_model_only"], ["Rules only", "rules_only"], ["Model + rules", "proposed"]].map(([name, k]) => ({ name, labels: [`Phishing (${at.phishing.n})`, `Stuffing (${at.stuffing.n})`, `Targeted (${at.targeted.n})`], values: ["phishing", "stuffing", "targeted"].map((a) => r1(at[a][k])) })), { ...axis, chartColors: [C.accent2, C.accent6, C.accent5, C.accent1], dataLabelFontSize: 12, legendFontSize: 12, x: 0.5, y: 1.55, w: 6.6, h: 5.1, title: "Our data: caught by attack type (%)", valAxisMaxVal: 115, dataLabelFormatCode: "0", altText: "Generated data: detection rate by attack type for the four policies" });
+barChart(s, { x: 0.5, y: 1.55, w: 6.6, h: 5.1, title: "Our data: caught by attack type (%)", groups: [`Phishing (${at.phishing.n})`, `Stuffing (${at.stuffing.n})`, `Targeted (${at.targeted.n})`], series: [["Simple rules", "baseline"], ["Model only", "proposed_model_only"], ["Rules only", "rules_only"], ["Model + rules", "proposed"]].map(([name, k]) => ({ name, values: ["phishing", "stuffing", "targeted"].map((a) => r1(at[a][k])) })), colors: [C.accent2, C.accent6, C.accent5, C.accent1], max: 115, fmt: (v) => String(Math.round(v)) });
 txt(s, `Our data: average of ${nRuns} runs (%)`, { x: 7.4, y: 1.65, w: 5.3, h: 0.4, bold: true, color: C.text2 });
 s.addTable([[h(""), ...SEEDP.map(([a]) => h(a))],
   ["Thieves caught", ...SEEDP.map(([, k]) => pm(seeds[k + "_detection"]))],
@@ -230,7 +254,7 @@ if (scale.total.errors || bad) throw new Error("the slide says 0 errors");
   const y = 1.75 + i * 1.65; card(s, 0.6, y, 4.6, 1.4);
   txt(s, a, { x: 0.9, y: y + 0.12, w: 4.1, h: 0.7, fontSize: 34, bold: true, color: C.accent1, valign: "middle" }); txt(s, b, { x: 0.9, y: y + 0.88, w: 4.1, h: 0.35, fontSize: 14 });
 });
-s.addChart(pres.charts.BAR, [{ name: "Web servers", labels: mins.map(String), values: mins.map(serversAt) }], { ...axis, showLegend: false, chartColors: ["0F7C80"], x: 5.6, y: 1.6, w: 7.2, h: 4.9, title: "Web servers working, by minute of the test", valAxisMaxVal: 5, dataLabelFormatCode: "0", altText: "Number of web servers in service during the load test: 2, then 4" });
+barChart(s, { x: 5.6, y: 1.6, w: 7.2, h: 4.9, title: "Web servers working, by minute of the test", groups: mins.map(String), series: [{ name: "Web servers", values: mins.map(serversAt) }], colors: ["0F7C80"], max: 5, fmt: (v) => String(Math.round(v)), legend: false });
 
 // 15
 sec("Demo and conclusion");
