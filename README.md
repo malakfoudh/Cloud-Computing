@@ -1,117 +1,123 @@
 # Risk-Adaptive Authentication for Zero-Trust Cloud Access (CS489 Phase 2)
 
-Every login is scored for risk from **time, device, network/location and the
-user's past behaviour**. Stronger verification (MFA) is required **only when
-risk is high**, and clear takeovers are blocked. The system runs on **AWS**:
-
-| Layer | AWS service | What it does |
-|---|---|---|
-| Storage | **S3** | raw and processed datasets, results, model artefacts, code bundle |
-| Batch compute | **EC2** (t3.medium on AWS Academy, t3.large elsewhere; Amazon Linux 2023) | preprocessing, streaming evaluation, model training, experiments |
-| Real-time API | **API Gateway (HTTP API)** to **Lambda** | `POST /login-risk` returns ALLOW / STEP_UP / BLOCK |
-| State | **DynamoDB** | per-user behaviour profiles, per-IP sliding windows, audit log |
-| Ops / security | **CloudWatch Logs**, **IAM** | decision logs and metrics; LabRole or a least-privilege role |
+Every login gets a risk score from its **time, device, network and the user's past behaviour**. Extra
+verification (MFA) is asked **only when the risk is high**, and clear takeovers are blocked. The system runs on
+**AWS, Region eu-north-1 (Stockholm)**, and one CloudFormation template creates it.
 
 ![architecture](docs/architecture.png)
 
-## Methods
+| Part | AWS service | What it does |
+|---|---|---|
+| Network | **VPC** | 2 public and 2 private subnets in 2 Availability Zones, internet gateway, NAT gateway, endpoints for S3 and DynamoDB |
+| Batch | **EC2** `m7i-flex.large` | prepares the data, trains, tests; terminates itself after the job |
+| Live service | **EC2** `t3.micro` + **Application Load Balancer** + **Auto Scaling** | demo page and `POST /login-risk`; 2 to 4 servers |
+| Storage | **S3** | raw and processed data, results, model, code |
+| State | **DynamoDB** | user profiles, IP activity, decisions |
+| Model publishing | **Lambda** | copies new profiles from S3 into DynamoDB |
+| Monitoring | **CloudWatch**, **SNS**, **Budgets** | dashboard, logs, 3 alarms, cost alert |
+| Access | **IAM** | one least-privilege role per part, one read-only user per member, no keys in the code |
 
-* **Baseline (static rules):** challenge if the country or the device (browser family + OS) was never seen for the account.
-* **Proposed (learned risk model):**
-  1. **UBA terms** (in the style of Freeman et al., NDSS'16): for each feature (IP, ASN, country, browser, OS, device type, hour of day), `log p(value) / p(value | user)` with Bayesian smoothing.
-  2. **Zero-trust context:** impossible travel (km/h since the last verified login), IP fan-out (accounts per IP per hour), recent failed passwords, account dormancy.
-  3. A **monotone logistic regression** (all weights ≥ 0) combines them into one risk score. It is trained on the warm-up period only.
-  4. **Three decision tiers:** ALLOW, then STEP_UP (MFA), then BLOCK. Thresholds are chosen on the validation split only.
+## Results
 
-The scoring code (`rba/scoring.py`) is pure Python and **is the same file** used
-by the EC2 experiments and the Lambda function.
+| Data | Method | Takeovers caught | False challenges | F1 |
+|---|---|---|---|---|
+| Public RBA dataset (sample) | baseline rules | 48 of 55 (87.3%) | 40.48% | 0.002 |
+| | proposed model | 49 of 55 (89.1%) | 42.53% | 0.002 |
+| Generated data | baseline rules | 235 of 256 (91.8%) | 0.41% | 0.578 |
+| | proposed model | 239 of 256 (93.4%) | 0.49% | 0.544 |
 
-## Repository layout
+On the public data the methods are tied (McNemar p = 1.0). On the generated data the model is better over five
+seeds (`results/significance.json`), but not significantly in the single main run. Details and limits are in the report.
 
-```
-rba/              core package
-  generate_data.py  synthetic login telemetry (Wiefling-style schema, 3 attack types)
-  preprocess.py     cleaning, dedup, feature derivation, temporal split (also maps the Kaggle RBA dataset)
-  scoring.py        UBA + context + learned model + decision tiers (shared with Lambda)
-  engine.py         chronological stream replay (score first, learn after verification)
-  experiments.py    baseline vs proposed, ablation, per-attack, scaling
-  plots.py          report figures
-  pipeline.py       end-to-end job (runs on EC2)
-lambda_fn/handler.py  real-time risk API
-deploy/           aws_setup.py · launch_ec2_job.py · load_profiles.py · load_test.py · teardown.py
-demo/             index.html (live demo page) · make_scenarios.py
-docs/             architecture diagram, demo script
-report/           build_report.py -> CS489_Phase2_Report.docx (fills the course template)
-tests/            offline test of the Lambda handler
-```
+## Data
 
-## Run it
+* **Public:** Wiefling et al., *Login Data Set for Risk-Based Authentication*, [doi:10.5281/zenodo.6782156](https://doi.org/10.5281/zenodo.6782156), CC BY 4.0.
+  Its authors synthesized it from real logins. The job downloads it, checks the MD5 sum, and keeps all 138 users with a
+  takeover plus 100,000 random users (seed 42). The split is by date: Feb-May, Jun-Jul, Aug-Nov 2020.
+* **Generated:** `rba/generate_data.py`, 3,000 users, 120 days, three attack types (seed 42). The live demo uses this data.
 
-### 0. Local setup (one time)
+## Setup (one time)
+
+You need Python 3.9 or newer and AWS CLI 2.32 or newer (for `aws login`).
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
-
-### 1. Local dry run (no AWS, about 30 s)
+Sign in with temporary credentials. No access key is created or stored in the project.
 ```bash
-.venv/bin/python -m rba.pipeline --local --scaling
+aws login --profile rba --region eu-north-1
 ```
+The scripts use the profile `rba`. An AWS project on the Free plan allows only its own Region; use `--region` for another one.
+
+Test without AWS:
 ```bash
-.venv/bin/python tests/test_lambda_local.py
-```
-
-### 2. AWS credentials
-In the AWS Academy Learner Lab, click **Start Lab**, then **AWS Details**, then **Show** for the AWS CLI credentials. Paste them into `~/.aws/credentials` (as `[default]`). They expire every few hours, so refresh them when calls fail with `ExpiredToken`. **Never commit them.**
-
-On a personal AWS account, create an IAM user with an access key and store it in the same file. `aws_setup.py` detects the account type: it uses `LabRole` in Learner Lab and creates two least-privilege roles elsewhere. Delete the access key after grading.
-
-To see which services the account allows (read-only, creates nothing):
-```bash
-.venv/bin/python deploy/check_access.py
+.venv/bin/python tests/test_web_server.py
 ```
 
-### 3. Provision AWS resources (S3, Lambda, and DynamoDB + API Gateway where allowed)
-The AWS Academy Cloud Foundations **Sandbox** does not allow creating DynamoDB tables. There the script keeps the live state in S3 (`state/`) and gives the Lambda its own HTTPS Function URL; the decision logic is identical.
+## Run everything on AWS
+
+1. Create the network, storage, roles, users and alarms (no servers yet). Confirm the e-mail that AWS sends.
 ```bash
-.venv/bin/python deploy/aws_setup.py --region us-east-1
+.venv/bin/python infra/stack.py up --email you@example.com
+```
+2. Generated data: run the experiments on EC2 (about 6 minutes), download the results, publish the model.
+```bash
+.venv/bin/python infra/stack.py train
+```
+3. Public data: download it to S3 and cut the sample (about 7 minutes).
+```bash
+.venv/bin/python deploy/launch_ec2_job.py --fetch-real --wait
+```
+4. Public data: run the experiments on EC2.
+```bash
+.venv/bin/python deploy/launch_ec2_job.py --real --wait
+```
+5. Start the two web servers. The command prints the demo address.
+```bash
+.venv/bin/python infra/stack.py live
 ```
 
-### 4. Run the experiments on EC2 (about 5 min incl. boot; the instance terminates itself)
-```bash
-.venv/bin/python deploy/launch_ec2_job.py --wait
-```
-Results land in `s3://<bucket>/results/<run-id>/` and are downloaded to `results/`.
+## Which command makes which result
 
-### 5. Load the learned profiles, then measure the live API
+| Report | Command | File |
+|---|---|---|
+| Tables I, III, IV and Figs. 2, 4, 5 (generated) | step 2 | `results/metrics.json`, `results/seed_summary.json` |
+| Tables I, III, IV and Figs. 2, 3 (public) | steps 3 and 4 | `results/real_data/` |
+| Test over five seeds | `.venv/bin/python -m rba.significance` | `results/significance.json` |
+| Fig. 6, response time | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20` | `results/lambda_latency.json` (old file name; it measures the EC2 service) |
+| Fig. 7, scaling | `.venv/bin/python infra/scale_test.py` | `results/autoscaling.json` |
+| Fig. 1 | `.venv/bin/python docs/make_architecture.py` | `docs/architecture.png` |
+| All charts | `.venv/bin/python -m rba.plots` | `results/figures/` |
+| The report | `.venv/bin/python report/build_report.py` | `report/CS489_Phase2_Report.docx` |
+
+The seed is 42 everywhere and library versions are pinned in `requirements-job.txt`. Every `metrics.json` records the
+EC2 instance, Region, AMI and library versions of its run. Times change a little between runs; detection results do not.
+
+## Cost and clean-up
+
+With two web servers the system costs about $0.11 per hour, mostly for the load balancer and the NAT gateway.
+See what is running, or stop only the web servers:
 ```bash
-.venv/bin/python deploy/load_profiles.py
+.venv/bin/python infra/stack.py status
 ```
 ```bash
-.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20
+.venv/bin/python infra/stack.py pause
+```
+Delete everything after grading, including the data in S3:
+```bash
+.venv/bin/python infra/stack.py down
 ```
 
-### 6. Figures and report (fills the course template with the cloud results)
-```bash
-.venv/bin/python -m rba.plots && .venv/bin/python report/build_report.py
-```
+## Folders
 
-### 7. Live demo
-```bash
-.venv/bin/python demo/make_scenarios.py && open demo/index.html
 ```
-Paste `api_url` from `deploy/outputs.json` and pick a scenario. See `docs/demo_script.md`.
-
-### 8. Clean up after grading
-```bash
-.venv/bin/python deploy/teardown.py
+infra/      template.yaml (CloudFormation), stack.py (create, run, delete), scale_test.py
+rba/        fetch_real, generate_data, preprocess, scoring, engine, experiments, significance, plots, pipeline
+webapp/     server.py, the live service on the web servers
+lambda_fn/  handler.py, the decision logic used by the web servers
+deploy/     launch_ec2_job.py (EC2 jobs), load_test.py; the other files belong to an earlier version
+demo/       the demo page
+results/    results of the AWS runs
+docs/       architecture picture, console screenshots, demo script
+report/     build_report.py and the report
+tests/      tests that need no AWS
 ```
-
-## Using the real RBA dataset (optional)
-The public login dataset of Wiefling et al. (Kaggle "rba-dataset", 33M logins) uses the same schema. Download it to S3, then run:
-```bash
-python -m rba.preprocess --source kaggle-rba --raw s3://<bucket>/raw/rba-dataset.csv --out s3://<bucket>/processed-kaggle/
-```
-It has no coordinates, so impossible travel is disabled. It contains very few takeover labels, so sample users before running the experiments.
-
-## Reproducibility
-The seed is 42 for data, model and sampling. Library versions are pinned in `requirements-job.txt`. Every run writes `environment` (EC2 instance type, region, instance id, library versions) into `results/metrics.json`, so reported numbers state where they were produced.

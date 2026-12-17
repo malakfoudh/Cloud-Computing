@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--scaling", action="store_true")
     ap.add_argument("--skip-generate", action="store_true", help="raw data already uploaded")
+    ap.add_argument("--real", action="store_true",
+                    help="use the sample of the public RBA dataset (made by rba.fetch_real); does not replace the live model")
     ap.add_argument("--extra-seeds", type=int, nargs="*", default=[],
                     help="repeat generate/preprocess/experiments with these seeds (robustness)")
     a = ap.parse_args()
@@ -78,12 +80,15 @@ def main():
     root = "data" if a.local else f"s3://{a.bucket}"
     raw = io_utils.join(root, "raw", "logins.csv.gz")
     processed = io_utils.join(root, "processed")
+    if a.real:
+        raw, processed = io_utils.join(root, "raw", "rba-sample.csv.gz"), io_utils.join(root, "processed", "real")
     log = []
     t0 = time.time()
-    if not a.skip_generate:
+    if not (a.skip_generate or a.real):
         step("generate", ["rba.generate_data", "--users", str(a.users), "--days", str(a.days),
                           "--seed", str(a.seed), "--out", raw], log)
-    step("preprocess", ["rba.preprocess", "--raw", raw, "--out", processed], log)
+    step("preprocess", ["rba.preprocess", "--raw", raw, "--out", processed]
+         + (["--source", "kaggle-rba"] if a.real else []), log)
     exp = ["rba.experiments", "--processed", processed, "--out", "results"]
     step("experiments", exp + (["--scaling"] if a.scaling else []), log)
     if a.extra_seeds:
@@ -98,7 +103,8 @@ def main():
     if not a.local:
         dest = f"s3://{a.bucket}/results/{a.run_id}"
         io_utils.upload_dir("results", dest)
-        io_utils.upload_dir("results/model", f"s3://{a.bucket}/model")
+        if not a.real:
+            io_utils.upload_dir("results/model", f"s3://{a.bucket}/model")
         print(f"\nuploaded results -> {dest}")
     print(json.dumps(summary, indent=1))
 

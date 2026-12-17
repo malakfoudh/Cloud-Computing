@@ -1,0 +1,613 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CS489 Phase 2 - risk-adaptive authentication. VPC over two Availability Zones, EC2 web tier
+  (load balancer + Auto Scaling), EC2 batch worker settings, S3, DynamoDB, Lambda, IAM, CloudWatch.
+
+Parameters:
+  WebMin:
+    Type: Number
+    Default: 0
+    Description: Web servers kept running (0 until code and model are in S3, then 2)
+  WebMax:
+    Type: Number
+    Default: 4
+  WebInstanceType:
+    Type: String
+    Default: t3.micro
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Receives the CloudWatch alarms (optional)
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  # ------------------------------------------------------------------ network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags: [{Key: Name, Value: rba-vpc}]
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{Key: Name, Value: rba-igw}]
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway}
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{Key: Name, Value: rba-public-a}]
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{Key: Name, Value: rba-public-b}]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{Key: Name, Value: rba-private-a}]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{Key: Name, Value: rba-private-b}]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: rba-public-routes}]
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicRoutesA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRouteTable}
+  PublicRoutesB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRouteTable}
+
+  NatAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags: [{Key: Name, Value: rba-nat}]
+  NatGateway:  # one NAT only, to save cost; a production system would use one per zone
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatAddress.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      Tags: [{Key: Name, Value: rba-nat}]
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: rba-private-routes}]
+  PrivateDefaultRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+  PrivateRoutesA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable}
+  PrivateRoutesB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable}
+  S3Endpoint:  # S3 and DynamoDB traffic stays inside AWS and does not pay NAT charges
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      RouteTableIds: [!Ref PrivateRouteTable]
+  DynamoEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.dynamodb
+      RouteTableIds: [!Ref PrivateRouteTable]
+
+  LoadBalancerSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Load balancer - web traffic from the internet
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP from visitors}
+      Tags: [{Key: Name, Value: rba-alb-sg}]
+  WebSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web servers - only the load balancer may connect, no SSH
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref LoadBalancerSG,
+           Description: App port from the load balancer}
+      Tags: [{Key: Name, Value: rba-web-sg}]
+  BatchSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Batch worker - nobody can connect to it
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: rba-batch-sg}]
+
+  # ------------------------------------------------------------------ storage
+  Bucket:
+    Type: AWS::S3::Bucket
+    DependsOn: LoaderPermission
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub rba-zt-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      VersioningConfiguration: {Status: Enabled}  # an overwritten model or result can be restored
+      LifecycleConfiguration:
+        Rules:
+          - {Id: old-versions, Status: Enabled, NoncurrentVersionExpiration: {NoncurrentDays: 30}}
+          - Id: raw-data-is-rarely-read
+            Status: Enabled
+            Prefix: raw/
+            Transitions: [{StorageClass: STANDARD_IA, TransitionInDays: 30}]
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt ProfileLoader.Arn
+            Filter: {S3Key: {Rules: [{Name: prefix, Value: model/profiles.json}]}}
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  ProfilesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: rba-user-profiles
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: user_id, AttributeType: S}]
+      KeySchema: [{AttributeName: user_id, KeyType: HASH}]
+  IpTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: rba-ip-activity
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+      AttributeDefinitions: [{AttributeName: ip, AttributeType: S}, {AttributeName: window, AttributeType: N}]
+      KeySchema: [{AttributeName: ip, KeyType: HASH}, {AttributeName: window, KeyType: RANGE}]
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: rba-auth-events
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+      AttributeDefinitions: [{AttributeName: event_id, AttributeType: S}]
+      KeySchema: [{AttributeName: event_id, KeyType: HASH}]
+
+  # ------------------------------------------------------------------ roles (least privilege)
+  BatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: rba-batch-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: rba-batch
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/code/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/raw/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/processed/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/seeds/*
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/raw/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/processed/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/seeds/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/results/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/model/*
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !GetAtt BatchLogs.Arn
+  BatchProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {InstanceProfileName: rba-batch-role, Roles: [!Ref BatchRole]}
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: rba-web-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: rba-web
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/code/*
+                  - !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/model/*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: [!GetAtt ProfilesTable.Arn, !GetAtt EventsTable.Arn]
+              - {Effect: Allow, Action: dynamodb:UpdateItem, Resource: !GetAtt IpTable.Arn}
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !GetAtt WebLogs.Arn
+  WebProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {InstanceProfileName: rba-web-role, Roles: [!Ref WebRole]}
+  LoaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: rba-loader-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]
+      Policies:
+        - PolicyName: rba-loader
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}/model/profiles.json
+              - {Effect: Allow, Action: dynamodb:BatchWriteItem, Resource: !GetAtt ProfilesTable.Arn}
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LoaderLogs.Arn
+
+  # One IAM user per member, with the same read-only policies. This type of account (an AWS "project" on
+  # the Free plan) forbids IAM groups and console passwords, so the policies are attached to each user
+  # and people sign in to the console through an invitation (AWS Settings > Team).
+  TeamPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: rba-team-read-only
+      Description: Project members can look at the results and at the stack, and change nothing
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Action: s3:GetObject, Resource: !Sub "${Bucket.Arn}/*"}
+          - {Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt Bucket.Arn}
+          - {Effect: Allow, Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackResources],
+             Resource: !Ref "AWS::StackId"}
+  UserMalak:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: rba-malak
+      ManagedPolicyArns:
+        - !Ref TeamPolicy
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/CloudWatchReadOnlyAccess
+  UserMohamed:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: rba-mohamed
+      ManagedPolicyArns:
+        - !Ref TeamPolicy
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/CloudWatchReadOnlyAccess
+  UserOmar:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: rba-omar
+      ManagedPolicyArns:
+        - !Ref TeamPolicy
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/CloudWatchReadOnlyAccess
+
+  # ------------------------------------------------------------------ Lambda: publishes a new model
+  ProfileLoader:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: rba-profile-loader
+      Description: Copies user profiles into DynamoDB when the batch job uploads a new model
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt LoaderRole.Arn
+      Timeout: 300
+      MemorySize: 1024
+      LoggingConfig: {LogGroup: !Ref LoaderLogs}
+      Environment: {Variables: {TABLE: !Ref ProfilesTable}}
+      Code:
+        ZipFile: |
+          import json, os, time
+          import boto3
+
+          s3 = boto3.client("s3")
+          table = boto3.resource("dynamodb").Table(os.environ["TABLE"])
+
+          def handler(event, context):
+              t = time.time()
+              rec = event["Records"][0]["s3"]
+              body = s3.get_object(Bucket=rec["bucket"]["name"], Key=rec["object"]["key"])["Body"].read()
+              profiles = json.loads(body)
+              with table.batch_writer(overwrite_by_pkeys=["user_id"]) as bw:
+                  for uid, prof in profiles.items():
+                      prof["fails"] = []
+                      bw.put_item(Item={"user_id": uid, "profile": json.dumps(prof), "updated": int(t)})
+              out = {"type": "profiles_loaded", "users": len(profiles), "seconds": round(time.time() - t, 1)}
+              print(json.dumps(out))
+              return out
+  LoaderPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ProfileLoader
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:s3:::rba-zt-${AWS::AccountId}-${AWS::Region}
+
+  # ------------------------------------------------------------------ web tier
+  KeyPair:  # private key is kept encrypted in SSM Parameter Store; no SSH port is open
+    Type: AWS::EC2::KeyPair
+    Properties: {KeyName: rba-key}
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: PublicDefaultRoute
+    Properties:
+      Name: rba-alb
+      Scheme: internet-facing
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref LoadBalancerSG]
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: rba-web
+      VpcId: !Ref Vpc
+      Port: 8080
+      Protocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      TargetGroupAttributes: [{Key: deregistration_delay.timeout_seconds, Value: "30"}]
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref TargetGroup}]
+  WebTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: rba-web
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: !Ref WebInstanceType
+        KeyName: !Ref KeyPair
+        IamInstanceProfile: {Arn: !GetAtt WebProfile.Arn}
+        SecurityGroupIds: [!Ref WebSG]
+        MetadataOptions: {HttpTokens: required}
+        BlockDeviceMappings:
+          - {DeviceName: /dev/xvda, Ebs: {VolumeSize: 8, VolumeType: gp3, Encrypted: true}}
+        TagSpecifications:
+          - {ResourceType: instance, Tags: [{Key: Name, Value: rba-web}]}
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            exec > /var/log/rba-setup.log 2>&1
+            set -euxo pipefail
+            dnf install -y python3.11 python3.11-pip unzip amazon-cloudwatch-agent
+            useradd --system rba
+            mkdir -p /opt/rba /var/log/rba && cd /opt/rba
+            aws s3 cp s3://${Bucket}/code/web.zip . && unzip -o web.zip
+            python3.11 -m venv venv && venv/bin/pip install --quiet boto3
+            cat > /etc/systemd/system/rba.service <<'UNIT'
+            [Unit]
+            After=network-online.target
+            [Service]
+            User=rba
+            WorkingDirectory=/opt/rba
+            Environment=MODEL_BUCKET=${Bucket} STATE_BACKEND=dynamodb AWS_DEFAULT_REGION=${AWS::Region} PYTHONUNBUFFERED=1
+            ExecStart=/opt/rba/venv/bin/python server.py
+            StandardOutput=append:/var/log/rba/web.log
+            StandardError=append:/var/log/rba/web.log
+            Restart=always
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            cat > /opt/rba/cwagent.json <<'CW'
+            {"logs": {"logs_collected": {"files": {"collect_list": [
+              {"file_path": "/var/log/rba/web.log", "log_group_name": "${WebLogs}", "log_stream_name": "{instance_id}"},
+              {"file_path": "/var/log/rba-setup.log", "log_group_name": "${WebLogs}", "log_stream_name": "{instance_id}-setup"}]}}}}
+            CW
+            systemctl daemon-reload && systemctl enable --now rba
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/rba/cwagent.json
+  WebGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: [Listener, PrivateDefaultRoute, PrivateRoutesA, PrivateRoutesB, S3Endpoint, DynamoEndpoint]
+    Properties:
+      AutoScalingGroupName: rba-web
+      VPCZoneIdentifier: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+      LaunchTemplate: {LaunchTemplateId: !Ref WebTemplate, Version: !GetAtt WebTemplate.LatestVersionNumber}
+      MinSize: !Ref WebMin
+      MaxSize: !Ref WebMax
+      TargetGroupARNs: [!Ref TargetGroup]
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 240
+      MetricsCollection: [{Granularity: 1Minute}]
+  ScaleOnRequests:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WebGroup
+      PolicyType: TargetTrackingScaling
+      EstimatedInstanceWarmup: 120
+      TargetTrackingConfiguration:
+        TargetValue: 300  # requests per minute per server; low on purpose so scaling can be shown
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ALBRequestCountPerTarget
+          ResourceLabel: !Sub ${LoadBalancer.LoadBalancerFullName}/${TargetGroup.TargetGroupFullName}
+
+  # ------------------------------------------------------------------ monitoring
+  WebLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /rba/web, RetentionInDays: 30}
+  BatchLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /rba/batch, RetentionInDays: 30}
+  LoaderLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /rba/profile-loader, RetentionInDays: 30}
+  AllowMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WebLogs
+      FilterPattern: '{ $.decision = "ALLOW" }'
+      MetricTransformations: [{MetricNamespace: RBA, MetricName: Allow, MetricValue: "1", DefaultValue: 0}]
+  StepUpMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WebLogs
+      FilterPattern: '{ $.decision = "STEP_UP" }'
+      MetricTransformations: [{MetricNamespace: RBA, MetricName: StepUp, MetricValue: "1", DefaultValue: 0}]
+  BlockMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WebLogs
+      FilterPattern: '{ $.decision = "BLOCK" }'
+      MetricTransformations: [{MetricNamespace: RBA, MetricName: Block, MetricValue: "1", DefaultValue: 0}]
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasEmail
+    Properties:
+      TopicName: rba-alerts
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+  ManyBlocksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: rba-many-blocked-logins
+      AlarmDescription: 10 or more logins were blocked within a minute - possible attack
+      Namespace: RBA
+      MetricName: Block
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlertTopic], !Ref "AWS::NoValue"]
+  UnhealthyServerAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: rba-unhealthy-web-server
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - {Name: LoadBalancer, Value: !GetAtt LoadBalancer.LoadBalancerFullName}
+        - {Name: TargetGroup, Value: !GetAtt TargetGroup.TargetGroupFullName}
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlertTopic], !Ref "AWS::NoValue"]
+  ServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: rba-server-errors
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - {Name: LoadBalancer, Value: !GetAtt LoadBalancer.LoadBalancerFullName}
+        - {Name: TargetGroup, Value: !GetAtt TargetGroup.TargetGroupFullName}
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlertTopic], !Ref "AWS::NoValue"]
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: rba-dashboard
+      DashboardBody: !Sub |
+        {"widgets": [
+          {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Login decisions per minute", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["RBA", "Allow", {"color": "#2ca02c"}], [".", "StepUp", {"color": "#ff7f0e"}], [".", "Block", {"color": "#d62728"}]]}},
+          {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Web servers running", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${WebGroup}"],
+                        [".", "GroupDesiredCapacity", ".", "."]]}},
+          {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Requests per minute", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}"],
+                        [".", "HTTPCode_Target_5XX_Count", ".", "."]]}},
+          {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Response time inside AWS (seconds)", "region": "${AWS::Region}", "period": 60,
+            "metrics": [["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", {"stat": "p50"}],
+                        ["...", {"stat": "p95"}]]}},
+          {"type": "metric", "x": 0, "y": 12, "width": 12, "height": 6, "properties": {
+            "title": "Web server CPU (%)", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${WebGroup}"]]}},
+          {"type": "log", "x": 12, "y": 12, "width": 12, "height": 6, "properties": {
+            "title": "Latest decisions", "region": "${AWS::Region}", "view": "table",
+            "query": "SOURCE '${WebLogs}' | fields @timestamp, user_id, decision, score, server_ms | filter type = 'decision' | sort @timestamp desc | limit 20"}}
+        ]}
+
+Outputs:
+  Url: {Value: !Sub "http://${LoadBalancer.DNSName}"}
+  BucketName: {Value: !Ref Bucket}
+  BatchSubnet: {Value: !Ref PrivateSubnetA}
+  BatchSecurityGroup: {Value: !Ref BatchSG}
+  BatchInstanceProfile: {Value: !Ref BatchProfile}
+  BatchLogGroup: {Value: !Ref BatchLogs}
+  KeyName: {Value: !Ref KeyPair}
+  WebGroupName: {Value: !Ref WebGroup}
+  TargetGroupArn: {Value: !Ref TargetGroup}
+  DashboardUrl:
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/rba-dashboard"

@@ -1,8 +1,7 @@
-"""Draw the cloud architecture diagram (Fig. 1) -> docs/architecture.png
+"""Draw Fig. 1, the deployed AWS architecture (infra/template.yaml) -> docs/architecture.png
 
 Usage: python docs/make_architecture.py
 """
-import json
 import os
 
 import matplotlib
@@ -12,85 +11,97 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "architecture.png")
-_o = os.path.join(os.path.dirname(os.path.dirname(OUT)), "deploy", "outputs.json")
-S3_MODE = os.path.exists(_o) and json.load(open(_o)).get("backend") == "s3"
 # AWS architecture-icon category colours
-C = {"storage": "#7AA116", "compute": "#ED7100", "db": "#C925D1", "net": "#8C4FFF",
-     "mgmt": "#E7157B", "sec": "#DD344C", "client": "#444444"}
+C = {"storage": "#5E8A10", "compute": "#D86613", "db": "#B01FB9", "net": "#7B3FE4",
+     "mgmt": "#D0156C", "sec": "#C92A3F", "client": "#444444"}
 INK = "#222222"
 
-fig, ax = plt.subplots(figsize=(7.0, 5.0))
-ax.set_xlim(0, 140)
-ax.set_ylim(0, 100)
+fig, ax = plt.subplots(figsize=(7.2, 6.2))
+ax.set_xlim(0, 144)
+ax.set_ylim(0, 124)
 ax.axis("off")
+
+
+def frame(x, y, w, h, title, ec, fc="none", ls="-", lw=1.1, size=6.8):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.2", fc=fc, ec=ec, lw=lw, ls=ls))
+    ax.text(x + 1.3, y + h - 2.3, title, fontsize=size, fontweight="bold", color=ec, va="center", zorder=6,
+            bbox=dict(fc=fc if fc != "none" else "white", ec="none", pad=0.4))
 
 
 def box(x, y, w, h, title, sub, kind):
     col = C[kind]
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.5",
-                                fc=col + "14", ec=col, lw=1.4))
-    ty = y + h - 3.2 if sub else y + h / 2
-    ax.text(x + w / 2, ty, title, ha="center", va="center", fontsize=7.6,
-            fontweight="bold", color=INK)
-    ax.text(x + w / 2, y + (h - 4.5) / 2, sub, ha="center", va="center", fontsize=6.1,
-            color="#444444", linespacing=1.25)
-    return (x, y, w, h)
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.0", fc="white", ec=col, lw=1.3, zorder=3))
+    ax.text(x + w / 2, y + h - 2.5, title, ha="center", va="center", fontsize=6.6, fontweight="bold", color=INK, zorder=4)
+    ax.text(x + w / 2, y + (h - 3.8) / 2, sub, ha="center", va="center", fontsize=5.4, color="#444444", linespacing=1.2, zorder=4)
 
 
-def arrow(p, q, label="", color="#555555", rad=0.0, lx=0, ly=0, style="-|>", ls="-"):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle=style, mutation_scale=9, lw=1.1, color=color,
-                                 connectionstyle=f"arc3,rad={rad}", linestyle=ls))
-    if label:
-        ax.text((p[0] + q[0]) / 2 + lx, (p[1] + q[1]) / 2 + ly, label, fontsize=5.8, color=color,
-                ha="center", va="center", bbox=dict(fc="white", ec="none", pad=0.6))
+def title(x, y, w, h, text, kind):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.0", fc="white", ec=C[kind], lw=1.3, zorder=3))
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=6.2, fontweight="bold", color=INK, zorder=4)
 
 
-def zone(x, y, w, h, title):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.2,rounding_size=2",
-                                fc="none", ec="#9aa3b2", lw=0.9, ls=(0, (4, 3))))
-    ax.text(x + 1.5, y + h - 2.2, title, fontsize=7, color="#5a6472", fontweight="bold", va="center")
+def arrow(pts, color, n=None, ls="-", at=None, style="-|>"):
+    """Straight segments through pts; a numbered dot marks the step."""
+    for p, q in zip(pts[:-2], pts[1:-1]):
+        ax.plot([p[0], q[0]], [p[1], q[1]], color=color, lw=1.15, ls=ls, zorder=5, solid_capstyle="round")
+    ax.add_patch(FancyArrowPatch(pts[-2], pts[-1], arrowstyle=style, mutation_scale=8, lw=1.15, color=color,
+                                 linestyle=ls, shrinkA=0, shrinkB=0, zorder=5))
+    if n:
+        x, y = at or ((pts[-2][0] + pts[-1][0]) / 2, (pts[-2][1] + pts[-1][1]) / 2)
+        ax.text(x, y, str(n), fontsize=5.6, fontweight="bold", color="white", ha="center", va="center", zorder=7,
+                bbox=dict(boxstyle="circle,pad=0.22", fc=color, ec="white", lw=0.6))
 
 
-# AWS cloud boundary
-ax.add_patch(FancyBboxPatch((22, 2), 116, 96, boxstyle="round,pad=0.2,rounding_size=2",
-                            fc="#fafbfc", ec="#232F3E", lw=1.3))
-ax.text(24, 95.5, "AWS Cloud · us-east-1", fontsize=8, fontweight="bold", color="#232F3E", va="center")
-zone(25, 58, 110, 34, "Batch pipeline: data, experiments, model training")
-zone(25, 4, 110, 43, "Real-time zero-trust access path")
+# ---- outside AWS ----
+box(1, 92, 17, 14, "Users", "web demo /\nlogin service", "client")
+box(1, 32, 17, 14, "Zenodo", "public RBA\nlogin dataset", "client")
 
-# ---- batch lane ----
-box(28, 62, 30, 23, "Amazon S3", "raw/  ·  processed/\nresults/<run-id>/\nmodel/  ·  code/\nSSE-S3, private", "storage")
-box(72, 62, 30, 23, "Amazon EC2", "Amazon Linux 2023\npreprocess → stream\nscoring → train risk\nmodel → evaluate", "compute")
-box(111, 66, 21, 15, "AWS IAM", "LabRole /\ninstance profile", "sec")
+# ---- region and VPC ----
+frame(22, 1, 121, 122, "AWS Region eu-north-1 (Stockholm), 2 zones, 4 subnets  ·  CloudFormation stack \"rba\"", "#232F3E", "#fafbfc", size=6.2)
+frame(25, 22, 83, 95, "VPC 10.20.0.0/16", C["net"], "#ffffff", size=6.4)
+for x, z, n in ((27, "a", 0), (61, "b", 1)):
+    frame(x, 25, 32.5, 78, f"Availability Zone eu-north-1{z}", "#4a6fa5", ls=(0, (4, 3)), lw=0.9, size=4.9)
+    frame(x + 1.2, 77, 30, 21, f"Public · 10.20.{n}.0/24", "#4d8a1f", "#f3f9ec", lw=0.8, size=5.0)
+    frame(x + 1.2, 27, 30, 46, f"Private · 10.20.{10 + n}.0/24", "#1f6f8b", "#eef7fa", lw=0.8, size=5.0)
 
-# ---- online lane ----
-box(2, 22, 17, 16, "Client", "login app /\nweb demo", "client")
-box(28, 19, 24, 22, "Function URL" if S3_MODE else "API Gateway", ("HTTPS endpoint" if S3_MODE else "HTTP API") + "\nPOST /login-risk\n/login-failed\n/mfa-verified", "compute" if S3_MODE else "net")
-box(62, 19, 26, 22, "AWS Lambda", "rba-risk-engine\nPython 3.12, 512 MB\nUBA + context +\nlearned risk model", "compute")
-box(60, 6, 30, 9, "CloudWatch Logs", "", "mgmt")
-DB = C["storage"] if S3_MODE else C["db"]
-if S3_MODE:
-    box(99, 12, 34, 29, "S3 live state", "state/profiles/\n(behaviour profiles)\nstate/ip/ (IP windows)\nstate/events/\n(audit log)", "storage")
-else:
-    box(99, 12, 34, 29, "Amazon DynamoDB", "rba-user-profiles\n(behaviour profiles)\nrba-ip-activity (TTL)\nrba-auth-events\n(audit log, TTL)", "db")
+title(45, 106, 31, 6.5, "Internet gateway", "net")
+box(39, 84, 43, 9, "Application Load Balancer", "HTTP 80 → target group 8080, /health", "net")
+title(30, 78.3, 18, 4.4, "NAT gateway", "net")
+frame(29.5, 50.5, 62, 17.5, "Auto Scaling: 2–4", C["compute"], "#fff7f0", ls=(0, (3, 2)), lw=1.0, size=5.2)
+box(31.5, 52, 25, 11.5, "EC2 web server", "t3.micro · risk engine\nrole rba-web-role", "compute")
+box(64.5, 52, 25, 11.5, "EC2 web server", "t3.micro · risk engine\nrole rba-web-role", "compute")
+box(30, 29, 27, 17, "EC2 batch worker", "m7i-flex.large · 16 GB gp3\npreprocess, train, test\nrole rba-batch-role\nends itself after the job", "compute")
+box(95.5, 33, 11, 31, "VPC", "gateway\nendpoints\nfor S3 and\nDynamoDB\n\n(traffic\ndoes not\nuse the\nNAT)", "net")
 
-# batch arrows
-arrow((58, 78), (72, 78), "① raw data", color=C["storage"], ly=2.2)
-arrow((72, 68), (58, 68), "② processed,\nresults, model", color=C["compute"], ly=-3.6)
-arrow((111, 73), (102, 73), color=C["sec"], ls=(0, (3, 2)))
-ax.text(106.5, 76, "role", fontsize=5.6, color=C["sec"], ha="center")
-# S3 -> online
-arrow((47, 62), (72, 41), "③ model + global stats\n(Lambda cold start)", color=C["storage"], lx=-6, ly=0)
-arrow((56, 62), (110, 41), "④ profiles bulk load", color=DB, rad=-0.1, lx=12, ly=2)
-# online arrows
-arrow((19, 33), (28, 33), color=C["client"])
-arrow((28, 27), (19, 27), color=C["client"])
-ax.text(10.5, 40.5, "login context →", fontsize=5.4, ha="center", color=C["client"])
-ax.text(10.5, 19.5, "ALLOW /\nSTEP_UP / BLOCK", fontsize=5.4, ha="center", va="top", color=C["client"])
-arrow((52, 30), (62, 30), color=C["compute"] if S3_MODE else C["net"])
-arrow((88, 34), (99, 34), "read\nprofile", color=DB, ly=3.5)
-arrow((99, 25), (88, 25), "update /\naudit", color=DB, ly=-3.8)
-arrow((75, 19), (75, 15), color=C["mgmt"])
+# ---- regional services ----
+box(113, 93, 28.5, 17, "Amazon DynamoDB", "rba-user-profiles\nrba-ip-activity (TTL)\nrba-auth-events (TTL)", "db")
+box(113, 70, 28.5, 14, "AWS Lambda", "rba-profile-loader\nrole rba-loader-role", "compute")
+box(113, 33, 28.5, 25, "Amazon S3", "private, versioned,\nencrypted\ncode/ · raw/ · processed/\nresults/ · model/", "storage")
+box(25, 4, 37, 14, "Amazon CloudWatch", "logs /rba/*, dashboard,\n3 alarms → SNS e-mail", "mgmt")
+box(65, 4, 43, 14, "AWS IAM", "3 least-privilege roles,\n3 read-only users (1 per member)", "sec")
+box(113, 4, 28.5, 14, "SSM and Budgets", "key pair, AMI id,\ncost alert", "mgmt")
 
-fig.savefig(OUT, dpi=300, bbox_inches="tight", facecolor="white")
+# ---- real-time path (orange) ----
+R = "#C2410C"
+arrow([(18, 99), (20, 99), (20, 109.3), (45, 109.3)], R, 1, at=(32, 109.3))
+arrow([(60.2, 106), (60.2, 93)], R, 2, at=(60.2, 99))
+arrow([(54.5, 84), (54.5, 63.5)], R, 3, at=(54.5, 75))
+arrow([(79, 84), (79, 63.5)], R, 3, at=(79, 75))
+arrow([(89.5, 60), (95.5, 60)], R, style="<|-|>")
+arrow([(101, 64), (101, 88), (110.5, 88), (110.5, 101), (113, 101)], R, 4, at=(105.8, 88))
+# ---- batch path (blue) ----
+B = "#1D4ED8"
+arrow([(18, 39), (30, 39)], B, "A", at=(23.6, 39))
+arrow([(57, 37), (95.5, 37)], B, "B", at=(76, 37), style="<|-|>")
+arrow([(106.5, 37), (113, 37)], B, style="<|-|>")
+arrow([(127.2, 58), (127.2, 70)], B, "C")
+arrow([(127.2, 84), (127.2, 93)], B, "D")
+arrow([(113, 54), (106.5, 54)], B)
+arrow([(95.5, 54), (89.5, 54)], B, "E", at=(92.6, 54))
+ax.text(9.5, 29, "A: downloaded through\nthe NAT gateway", fontsize=4.9, color=B, ha="center", va="center")
+# logs
+arrow([(43.5, 29), (43.5, 18)], C["mgmt"], ls=(0, (3, 2)))
+ax.text(45, 20.2, "logs and metrics", fontsize=5.2, color=C["mgmt"], va="center")
+
+fig.savefig(OUT, dpi=300, bbox_inches="tight", facecolor="white", pad_inches=0.03)
 print("wrote", OUT)

@@ -1,0 +1,425 @@
+{
+ "runs": {
+  "seed-42": {
+   "takeovers_only_baseline_caught": 9,
+   "takeovers_only_proposed_caught": 13,
+   "mcnemar_exact_p": 0.5235,
+   "all": {
+    "baseline": {
+     "caught": 235,
+     "takeovers": 256,
+     "detection": 0.918,
+     "detection_ci95": [
+      0.8779,
+      0.9457
+     ],
+     "false_challenges": 322,
+     "legit": 78116,
+     "fcr": 0.0041
+    },
+    "proposed": {
+     "caught": 239,
+     "takeovers": 256,
+     "detection": 0.9336,
+     "detection_ci95": [
+      0.8962,
+      0.9581
+     ],
+     "false_challenges": 383,
+     "legit": 78116,
+     "fcr": 0.0049
+    }
+   },
+   "known_user": {
+    "baseline": {
+     "caught": 235,
+     "takeovers": 256,
+     "detection": 0.918,
+     "detection_ci95": [
+      0.8779,
+      0.9457
+     ],
+     "false_challenges": 322,
+     "legit": 78116,
+     "fcr": 0.0041
+    },
+    "proposed": {
+     "caught": 239,
+     "takeovers": 256,
+     "detection": 0.9336,
+     "detection_ci95": [
+      0.8962,
+      0.9581
+     ],
+     "false_challenges": 383,
+     "legit": 78116,
+     "fcr": 0.0049
+    }
+   },
+   "first_login": {
+    "baseline": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    },
+    "proposed": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    }
+   }
+  },
+  "seed-1": {
+   "takeovers_only_baseline_caught": 4,
+   "takeovers_only_proposed_caught": 23,
+   "mcnemar_exact_p": 0.0003,
+   "all": {
+    "baseline": {
+     "caught": 210,
+     "takeovers": 262,
+     "detection": 0.8015,
+     "detection_ci95": [
+      0.749,
+      0.8453
+     ],
+     "false_challenges": 342,
+     "legit": 74361,
+     "fcr": 0.0046
+    },
+    "proposed": {
+     "caught": 229,
+     "takeovers": 262,
+     "detection": 0.874,
+     "detection_ci95": [
+      0.8284,
+      0.9089
+     ],
+     "false_challenges": 342,
+     "legit": 74361,
+     "fcr": 0.0046
+    }
+   },
+   "known_user": {
+    "baseline": {
+     "caught": 210,
+     "takeovers": 262,
+     "detection": 0.8015,
+     "detection_ci95": [
+      0.749,
+      0.8453
+     ],
+     "false_challenges": 342,
+     "legit": 74361,
+     "fcr": 0.0046
+    },
+    "proposed": {
+     "caught": 229,
+     "takeovers": 262,
+     "detection": 0.874,
+     "detection_ci95": [
+      0.8284,
+      0.9089
+     ],
+     "false_challenges": 342,
+     "legit": 74361,
+     "fcr": 0.0046
+    }
+   },
+   "first_login": {
+    "baseline": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    },
+    "proposed": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    }
+   }
+  },
+  "seed-2": {
+   "takeovers_only_baseline_caught": 10,
+   "takeovers_only_proposed_caught": 7,
+   "mcnemar_exact_p": 0.6291,
+   "all": {
+    "baseline": {
+     "caught": 217,
+     "takeovers": 227,
+     "detection": 0.9559,
+     "detection_ci95": [
+      0.9208,
+      0.9759
+     ],
+     "false_challenges": 318,
+     "legit": 75888,
+     "fcr": 0.0042
+    },
+    "proposed": {
+     "caught": 214,
+     "takeovers": 227,
+     "detection": 0.9427,
+     "detection_ci95": [
+      0.9045,
+      0.9662
+     ],
+     "false_challenges": 371,
+     "legit": 75888,
+     "fcr": 0.0049
+    }
+   },
+   "known_user": {
+    "baseline": {
+     "caught": 217,
+     "takeovers": 227,
+     "detection": 0.9559,
+     "detection_ci95": [
+      0.9208,
+      0.9759
+     ],
+     "false_challenges": 318,
+     "legit": 75888,
+     "fcr": 0.0042
+    },
+    "proposed": {
+     "caught": 214,
+     "takeovers": 227,
+     "detection": 0.9427,
+     "detection_ci95": [
+      0.9045,
+      0.9662
+     ],
+     "false_challenges": 371,
+     "legit": 75888,
+     "fcr": 0.0049
+    }
+   },
+   "first_login": {
+    "baseline": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    },
+    "proposed": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    }
+   }
+  },
+  "seed-3": {
+   "takeovers_only_baseline_caught": 1,
+   "takeovers_only_proposed_caught": 12,
+   "mcnemar_exact_p": 0.0034,
+   "all": {
+    "baseline": {
+     "caught": 270,
+     "takeovers": 294,
+     "detection": 0.9184,
+     "detection_ci95": [
+      0.8814,
+      0.9445
+     ],
+     "false_challenges": 296,
+     "legit": 75225,
+     "fcr": 0.0039
+    },
+    "proposed": {
+     "caught": 281,
+     "takeovers": 294,
+     "detection": 0.9558,
+     "detection_ci95": [
+      0.9258,
+      0.974
+     ],
+     "false_challenges": 359,
+     "legit": 75225,
+     "fcr": 0.0048
+    }
+   },
+   "known_user": {
+    "baseline": {
+     "caught": 270,
+     "takeovers": 294,
+     "detection": 0.9184,
+     "detection_ci95": [
+      0.8814,
+      0.9445
+     ],
+     "false_challenges": 296,
+     "legit": 75225,
+     "fcr": 0.0039
+    },
+    "proposed": {
+     "caught": 281,
+     "takeovers": 294,
+     "detection": 0.9558,
+     "detection_ci95": [
+      0.9258,
+      0.974
+     ],
+     "false_challenges": 359,
+     "legit": 75225,
+     "fcr": 0.0048
+    }
+   },
+   "first_login": {
+    "baseline": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    },
+    "proposed": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    }
+   }
+  },
+  "seed-4": {
+   "takeovers_only_baseline_caught": 2,
+   "takeovers_only_proposed_caught": 19,
+   "mcnemar_exact_p": 0.0002,
+   "all": {
+    "baseline": {
+     "caught": 164,
+     "takeovers": 199,
+     "detection": 0.8241,
+     "detection_ci95": [
+      0.7652,
+      0.8707
+     ],
+     "false_challenges": 346,
+     "legit": 75954,
+     "fcr": 0.0046
+    },
+    "proposed": {
+     "caught": 181,
+     "takeovers": 199,
+     "detection": 0.9095,
+     "detection_ci95": [
+      0.8616,
+      0.942
+     ],
+     "false_challenges": 416,
+     "legit": 75954,
+     "fcr": 0.0055
+    }
+   },
+   "known_user": {
+    "baseline": {
+     "caught": 164,
+     "takeovers": 199,
+     "detection": 0.8241,
+     "detection_ci95": [
+      0.7652,
+      0.8707
+     ],
+     "false_challenges": 346,
+     "legit": 75954,
+     "fcr": 0.0046
+    },
+    "proposed": {
+     "caught": 181,
+     "takeovers": 199,
+     "detection": 0.9095,
+     "detection_ci95": [
+      0.8616,
+      0.942
+     ],
+     "false_challenges": 416,
+     "legit": 75954,
+     "fcr": 0.0055
+    }
+   },
+   "first_login": {
+    "baseline": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    },
+    "proposed": {
+     "caught": 0,
+     "takeovers": 0,
+     "detection": 0.0,
+     "detection_ci95": [
+      null,
+      null
+     ],
+     "false_challenges": 0,
+     "legit": 0,
+     "fcr": 0.0
+    }
+   }
+  }
+ },
+ "all_seeds": {
+  "takeovers": 1238,
+  "only_baseline_caught": 26,
+  "only_proposed_caught": 74,
+  "mcnemar_exact_p": 1.6673626494501009e-06
+ }
+}

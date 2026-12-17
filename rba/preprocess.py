@@ -24,6 +24,11 @@ from rba import io_utils
 CATEGORICAL = ["user_id", "ip", "asn", "country", "city", "device_type", "os", "browser"]
 SPLITS = (0.60, 0.80)
 
+# Public RBA dataset: fixed calendar split, chosen from the label counts only, before any
+# method was run. The takeover labels stop in November 2020, so later months (where a missing
+# label may just mean "not investigated") are left out. Takeovers: 59 train, 27 validation, 55 test.
+REAL_SPLIT = ("2020-06-01", "2020-08-01", "2020-12-01")  # validation starts, test starts, end
+
 # Column mapping for the public RBA dataset (Wiefling et al., Kaggle)
 KAGGLE_RBA = {
     "Login Timestamp": "timestamp", "User ID": "user_id", "IP Address": "ip",
@@ -47,7 +52,7 @@ def load_raw(path, source):
     return df
 
 
-def preprocess(df):
+def preprocess(df, calendar=None):
     stats = {"raw_rows": int(len(df))}
     df = df.dropna(subset=["user_id", "timestamp"]).copy()
     stats["after_dropna"] = int(len(df))
@@ -62,10 +67,16 @@ def preprocess(df):
     df = df.drop_duplicates(subset=dedup_cols)
     stats["duplicates_removed"] = int(before - len(df))
     df["hour_bin"] = ((df["ts"] % 86400) // 14400).astype(int).astype(str)  # 6 bins of 4h
+    if calendar:
+        val_start, test_start, end = (int(pd.Timestamp(x, tz="UTC").timestamp()) for x in calendar)
+        stats["after_label_period_removed"] = int((df.ts >= end).sum())
+        df = df[df.ts < end]
     df = df.sort_values(["ts", "event_id"]).reset_index(drop=True)
     t_min, t_max = df.ts.min(), df.ts.max()
     cut1 = t_min + (t_max - t_min) * SPLITS[0]
     cut2 = t_min + (t_max - t_min) * SPLITS[1]
+    if calendar:
+        cut1, cut2 = val_start, test_start
     df["split"] = "warmup"
     df.loc[df.ts >= cut1, "split"] = "val"
     df.loc[df.ts >= cut2, "split"] = "test"
@@ -101,7 +112,7 @@ def main():
     ap.add_argument("--out", default="data/processed/")
     a = ap.parse_args()
     t = time.time()
-    df, stats = preprocess(load_raw(a.raw, a.source))
+    df, stats = preprocess(load_raw(a.raw, a.source), REAL_SPLIT if a.source == "kaggle-rba" else None)
     summary = summarize(df, stats)
     summary["preprocess_seconds"] = round(time.time() - t, 2)
     cols = ["event_id", "ts", "user_id", "ip", "asn", "country", "city", "lat", "lon",

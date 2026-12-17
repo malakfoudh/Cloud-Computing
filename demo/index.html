@@ -37,14 +37,14 @@
 <body>
 <header>
   <h1>Risk-Adaptive Authentication for Zero-Trust Cloud Access</h1>
-  <p>Live demo · HTTPS API → Lambda risk engine → behaviour profiles · every login is scored, MFA only when risk is high</p>
+  <p>Live demo on AWS · load balancer → EC2 web servers in 2 zones → behaviour profiles in DynamoDB · every login is scored, MFA only when risk is high</p>
 </header>
 <main>
   <section>
     <div class="card">
       <h2>1 · API endpoint</h2>
-      <input id="api" placeholder="https://xxxx.us-east-1.amazonaws.com (api_url)">
-      <div class="muted" style="margin-top:6px">Paste <code>api_url</code> from deploy/outputs.json</div>
+      <input id="api" placeholder="http://xxxx.eu-north-1.elb.amazonaws.com (api_url)">
+      <div class="muted" style="margin-top:6px">Filled in automatically when the page is opened from the load balancer</div>
     </div>
     <div class="card" style="margin-top:16px">
       <h2>2 · Scenario</h2>
@@ -124,7 +124,7 @@ function show(r, rtt, body) {
   const d = $("decision"); d.textContent = r.decision.replace("_", "-"); d.className = "decision " + r.decision;
   const col = {ALLOW:"var(--allow)", STEP_UP:"var(--step)", BLOCK:"var(--block)"}[r.decision];
   $("meterbar").style.width = r.risk + "%"; $("meterbar").style.background = col;
-  $("riskline").textContent = `Risk ${r.risk}/100 · score ${r.score} · step-up ≥ ${r.thresholds.step_up}, block ≥ ${r.thresholds.block} · ${r.history_logins} past logins`;
+  $("riskline").textContent = `Risk ${r.risk}/100 · score ${r.score} · step-up ≥ ${r.thresholds.step_up}, block ≥ ${r.thresholds.block} · ${r.history_logins} past logins` + (r.served_by ? ` · answered by server ${r.served_by} in ${r.zone}` : "");
   const maxAbs = Math.max(1, ...Object.values(r.signals.features).map(Math.abs));
   $("feat").innerHTML = Object.entries(r.signals.features).map(([k, v]) =>
     `<tr><td>${k}</td><td><span class="bar" style="width:${50*Math.abs(v)/maxAbs}px;background:${v>0?"var(--block)":"var(--allow)"}"></span></td><td class="num">${v.toFixed(2)}</td></tr>`).join("");
@@ -132,7 +132,7 @@ function show(r, rtt, body) {
   $("ctx").innerHTML = [["Impossible travel", c.impossible_travel], ["Travel speed (km/h)", c.speed_kmh],
      ["Accounts from this IP (1h)", c.ip_fanout], ["Recent failed passwords", c.failed_attempts]]
      .map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
-  $("perf").textContent = `Lambda compute ${r.server_ms} ms · round trip ${rtt.toFixed(0)} ms`;
+  $("perf").textContent = `Server compute ${r.server_ms} ms · round trip ${rtt.toFixed(0)} ms`;
   $("mfa").innerHTML = r.decision === "STEP_UP"
     ? `<button id="mfabtn">✔ User passed MFA (TOTP / push)</button>` : "";
   if (r.decision === "STEP_UP") $("mfabtn").onclick = async () => {

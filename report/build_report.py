@@ -1,10 +1,8 @@
 """Fill the CS489 Phase 2 template with the project content and the measured results.
 
-All numbers are read from results/ (metrics.json, dataset_summary.json,
-pipeline_log.json, seed_summary.json, lambda_latency.json), so re-running the
-pipeline on AWS and then this script regenerates a report that matches the
-cloud run exactly. If the results were NOT produced on AWS, a red warning is
-written at the top of the report.
+Every number is read from results/ (generated data, live API, Auto Scaling) and
+results/real_data/ (public RBA dataset), so running the jobs on AWS and then this
+script gives a report that matches the cloud runs.
 
 Usage: python report/build_report.py [--results results] [--out report/CS489_Phase2_Report.docx]
 """
@@ -18,18 +16,15 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Inches, Pt
 from docx.text.paragraph import Paragraph
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(ROOT, "CS489_Phase2_Report_Template.docx")
 REPO_URL = "https://github.com/malakfoudh/Cloud-Computing"
-# us-east-1 on-demand list prices (USD), checked against the AWS pricing pages; verify
-# with the AWS Pricing Calculator before submission.
-PRICE = {"t3.large": 0.0832, "m7i-flex.large": 0.09576, "t3.medium": 0.0416, "t3.xlarge": 0.1664, "lambda_gb_s": 0.0000166667,
-         "lambda_req": 0.20 / 1e6, "apigw_req": 1.00 / 1e6, "ddb_wru": 0.625 / 1e6,
-         "ddb_rru": 0.125 / 1e6, "s3_gb_month": 0.023,
-         "s3_put": 0.005 / 1e3, "s3_get": 0.0004 / 1e3}
+# eu-north-1 on-demand list prices (USD), read from the public AWS price list on 17 Dec 2026
+PRICE = {"m7i-flex.large": 0.10175, "t3.micro": 0.0108, "alb_hour": 0.02394, "nat_hour": 0.046, "nat_gb": 0.046,
+         "ipv4_hour": 0.005, "ddb_wru": 0.67 / 1e6, "ddb_rru": 0.1345 / 1e6}
 
 
 # --------------------------------------------------------------------------- helpers
@@ -127,6 +122,8 @@ def caption_after(p, caption_like, label, text):
     c = para_after(p, like=caption_like)
     c.add_run(label + " ")
     add_runs(c, text)
+    for x in c.runs:
+        x.font.size = Pt(8)  # as in the template captions
     return c
 
 
@@ -168,7 +165,11 @@ def table_after(p, like_table, header, rows):
     return t
 
 
-def set_table_width(table, inches):
+def set_table_width(table, inches, share=None):
+    """Set the table width; `share` gives relative column widths (default: equal)."""
+    n = len(table._tbl.tblGrid.gridCol_lst)
+    share = share or [1] * n
+    cols = [int(inches * 1440 * x / sum(share)) for x in share]
     tblPr = table._tbl.tblPr
     w = tblPr.find(qn("w:tblW"))
     if w is None:
@@ -176,16 +177,16 @@ def set_table_width(table, inches):
         tblPr.append(w)
     w.set(qn("w:w"), str(int(inches * 1440)))
     w.set(qn("w:type"), "dxa")
-    for gc in table._tbl.tblGrid.gridCol_lst:
-        gc.set(qn("w:w"), str(int(inches * 1440 / len(table._tbl.tblGrid.gridCol_lst))))
+    for gc, cw in zip(table._tbl.tblGrid.gridCol_lst, cols):
+        gc.set(qn("w:w"), str(cw))
     for row in table.rows:
-        for c in row.cells:
+        for c, cw in zip(row.cells, cols):
             tcPr = c._tc.get_or_add_tcPr()
             tw = tcPr.find(qn("w:tcW"))
             if tw is None:
                 tw = OxmlElement("w:tcW")
                 tcPr.append(tw)
-            tw.set(qn("w:w"), str(int(inches * 1440 / len(row.cells))))
+            tw.set(qn("w:w"), str(cw))
             tw.set(qn("w:type"), "dxa")
 
 
@@ -196,81 +197,58 @@ def find_par(doc, startswith):
     raise KeyError(startswith)
 
 
-def warn_par(after, text):
-    p = para_after(after)
-    r = p.add_run(text)
-    r.bold = True
-    r.font.color.rgb = RGBColor(0xC0, 0x00, 0x00)
-    r.font.size = Pt(9)
-    return p
-
-
 # --------------------------------------------------------------------------- content
+BASE, PROP, LOW = "Baseline (static rules)", "Proposed (learned risk model)", "Proposed, low-friction (max-F1)"
+UNC = "Learned model, unconstrained"
+
+
 def load(results):
-    def j(name, default=None):
-        path = os.path.join(results, name)
-        return json.load(open(path)) if os.path.exists(path) else default
-    return {"m": j("metrics.json"), "ds": j("dataset_summary.json"), "log": j("pipeline_log.json", {}),
-            "seeds": j("seed_summary.json"), "lat": j("lambda_latency.json"),
-            "out": json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
-            if os.path.exists(os.path.join(ROOT, "deploy", "outputs.json")) else None}
+    def j(name):
+        with open(os.path.join(results, name)) as f:
+            return json.load(f)
+    return {"gen": j("metrics.json"), "gen_ds": j("dataset_summary.json"), "gen_log": j("pipeline_log.json"),
+            "seeds": j("seed_summary.json"), "api": j("lambda_latency.json"), "scale": j("autoscaling.json"), "sig": j("significance.json"),
+            "pub": j("real_data/metrics.json"), "pub_ds": j("real_data/dataset_summary.json"),
+            "pub_log": j("real_data/pipeline_log.json"), "file": j("real_data/real_data_summary.json")}
 
 
 def build(results, out_path):
     R = load(results)
-    m, ds, seeds, lat, outs = R["m"], R["ds"], R["seeds"], R["lat"], R["out"]
-    env = m["environment"]
-    cloud = env["cloud"]
-    on_aws = cloud.get("platform") == "AWS EC2"
-    _out = os.path.join(ROOT, "deploy", "outputs.json")
-    acct_type = json.load(open(_out)).get("account_type") if os.path.exists(_out) else None
-    personal = acct_type == "personal"
-    s3_mode = bool(outs) and outs.get("backend") == "s3"  # AWS Academy Sandbox: no DynamoDB / API Gateway
-    ttl = bool(outs) and outs.get("lifecycle")
-    volume = "gp2" if acct_type == "academy" else "gp3"
-    itype = cloud.get("instance_type", "t3.large")
-    region = cloud.get("region", "us-east-1")
-    bucket = outs["bucket"] if outs else "rba-zt-<account-id>-us-east-1"
-    B = m["main"]["Baseline (static rules)"]
-    BS = m["main"]["Baseline, strict device rule"]
-    P = m["main"]["Proposed (learned risk model)"]
-    LF = m["main"]["Proposed, low-friction (max-F1)"]
-    ISO = m["operating_points"]["iso_detection"]
-    A = m["ablation"]
-    th = m["thresholds"]["deployed"]
-    eng, tim = m["engine"], m["timing"]
-    steps = {s["step"]: s["seconds"] for s in R["log"].get("steps", [])}
-    total_s = R["log"].get("total_seconds", tim["total_s"])
-    hourly = PRICE.get(itype, PRICE["t3.large"])
-    job_cost = hourly * total_s / 3600
-    n_test_legit, n_test_ato = m["test_counts"]["legit"], m["test_counts"]["ato"]
-    blk = A["Proposed (learned risk model)"]
-    fc_red_lf = 1 - LF["false_challenge_rate"] / B["false_challenge_rate"]
-    at = m["by_attack"]
-    w = dict(zip(m["model"]["inputs"], m["model"]["weights"]))
-    wu = dict(zip(m["model_unconstrained"]["inputs"], m["model_unconstrained"]["weights"]))
-    where = (f"an Amazon EC2 {itype} instance in {region}" if on_aws
-             else "a local development machine (NOT yet the AWS run)")
-    worker = "the EC2 worker" if on_aws else "the local dry-run machine"
-    lat_l = {r["concurrency"]: r for r in lat["levels"]} if lat else {}
-    agg = seeds["aggregate"] if seeds else None
+    G, GD, V, VD, F, seeds = R["gen"], R["gen_ds"], R["pub"], R["pub_ds"], R["file"], R["seeds"]
+    cloud, env = V["environment"]["cloud"], V["environment"]
+    assert all(m["environment"]["cloud"].get("platform") == "AWS EC2" for m in (G, V)), "results are not from AWS"
+    region, itype = cloud["region"], cloud["instance_type"]
+    account = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
+    bucket = account["bucket"]
+    gb, gp, gl = (G["main"][k] for k in (BASE, PROP, LOW))
+    vb, vp, vl = (V["main"][k] for k in (BASE, PROP, LOW))
+    U = V["uncertainty"]
+    gA, vA = G["ablation"], V["ablation"]
+    gw, vw, guw = (dict(zip(x["inputs"], x["weights"])) for x in (G["model"], V["model"], G["model_unconstrained"]))
+    agg, lib = seeds["aggregate"], env["libs"]
+    n_g, n_v = G["test_counts"], V["test_counts"]
+    hour = PRICE[itype]
+    lv = R["api"]["levels"]
+    sc = R["scale"]
+    s42, s5 = R["sig"]["runs"]["seed-42"], R["sig"]["all_seeds"]
+    up = next(r["second"] for r in sc["timeline"] if r["in_service"] == 4)
+    ci = lambda who: "{:.0f}–{:.0f}%".format(*[100 * x for x in U["all"][who]["detection_ci95"]])  # noqa: E731
+    roc = V["roc"][PROP]
+    near = max((t for f, t in zip(roc["fpr"], roc["tpr"]) if f <= 0.0612))
 
     doc = Document(TEMPLATE)
     P_ = lambda s: find_par(doc, s)  # noqa: E731
     T = doc.tables
 
-    # ---- authors (team.json; missing values keep the template placeholder) ----
+    # ---- authors (team.json) ----
     team = json.load(open(os.path.join(ROOT, "team.json")))
     for cell, st in zip(T[0].rows[0].cells, team):
         for par in cell.paragraphs:
-            for mark, val in (("[Student Name", st["name"]), ("[ID:", st["id"] and f"ID: {st['id']}"),
-                              ("[email", st["email"])):
-                if val and par.text.startswith(mark):
+            for mark, val in (("[Student Name", st["name"]), ("[ID:", f"ID: {st['id']}"), ("[email", st["email"])):
+                if par.text.startswith(mark):
                     par.runs[0].text = val
                     par.runs[0].font.color.rgb = None  # filled in: no longer guidance blue
-
-    # drop unused author columns and share the width between the others
-    cells = T[0].rows[0].cells
+    cells = T[0].rows[0].cells  # drop unused author columns
     grid = T[0]._tbl.tblGrid.findall(qn("w:gridCol"))
     width = sum(int(g.get(qn("w:w"))) for g in grid) // len(team)
     for cell, g in list(zip(cells, grid))[len(team):]:
@@ -280,536 +258,478 @@ def build(results, out_path):
         g.set(qn("w:w"), str(width))
         cell.width = width * 635  # twips to EMU
 
-    # ---- title ----
     set_text(P_("[Project Title"), "Risk-Adaptive Authentication for Zero-Trust Cloud Access Using User Behaviour Analytics on AWS")
-    guide = P_("Delete all blue italic guidance")
-    if not on_aws:
-        warn_par(guide, "PRELIMINARY DRAFT – the results below were produced by a local dry run, not on AWS. "
-                        "Run deploy/launch_ec2_job.py and rebuild this report before submission.")
-    remove_par(guide)
+    remove_par(P_("Delete all blue italic guidance"))
 
-    # ---- abstract & index terms ----
-    lat_txt = (f" The serverless decision API answered in a median of {lat_l[1]['p50_ms']:.0f} ms end to end "
-               f"({lat_l[1]['lambda_server_p50_ms']:.0f} ms of it inside Lambda, including storage access)." if lat else "")
+    # ---- abstract ----
     set_text(P_("Abstract"), (
-        "Zero-trust security verifies every access request instead of trusting users inside a network, but "
-        "challenging every login with multi-factor authentication (MFA) creates friction that users resist. "
-        "This paper presents a cloud-based risk-adaptive authentication prototype that computes a risk score for "
-        "each login from its time, device, network location and the user's past behaviour, and asks for MFA only "
-        "when the risk is high. The system runs on Amazon Web Services (AWS): Amazon Simple Storage Service (S3) "
-        "holds the datasets and model artefacts, an Amazon Elastic Compute Cloud (EC2) worker performs "
-        "preprocessing, training and experiments, and a serverless decision API built with " +
-        ("AWS Lambda, with its live state in S3," if s3_mode else
-         "Amazon API Gateway, AWS Lambda and Amazon DynamoDB") + " scores logins in real time. A static rule baseline (challenge on a new "
-        "country or a new device) is compared with a proposed monotone learned risk model that combines "
-        "user-behaviour log-likelihood ratios with zero-trust context signals such as impossible travel and "
-        f"IP fan-out. On a stream of {ds['rows']:,} login attempts from {ds['users']:,} users with three kinds of "
-        f"account takeover, the proposed approach raised takeover detection from {pct(B['detection_rate'])}% to "
-        f"{pct(P['detection_rate'])}% and compromised-account detection from {pct(B['account_detection'])}% to "
-        f"{pct(P['account_detection'])}% at a similar challenge rate, blocked {pct(blk['block_rate_ato'], 0)}% "
-        f"of takeovers outright, and, in its low-friction setting, cut false challenges of legitimate users by "
-        f"{pct(fc_red_lf, 0)}% while raising the F1-score from {B['f1']:.2f} to {LF['f1']:.2f}.{lat_txt}"), keep=2)
-    set_text(P_("Index Terms"), "account takeover, AWS Lambda, cloud security, risk-based authentication, "
+        "Zero-trust security verifies every access request, but asking for multi-factor authentication (MFA) at "
+        "every login annoys users. This paper presents a cloud prototype that gives each login a risk score from "
+        "its time, device, network and the user's past behaviour, and asks for MFA only when the risk is high. It "
+        "runs on Amazon Web Services inside our own virtual network: a batch server prepares data, trains and tests, and "
+        "a load-balanced, automatically scaled group of servers answers logins in real time. A static "
+        "rule baseline is compared with a learned risk model on two datasets: a sample of a public dataset "
+        f"synthesized from real logins ({VD['rows']:,} logins) and our own generated data ({GD['rows']:,} logins). On the "
+        f"public data the two methods are tied: {vp['TP']} against {vb['TP']} of {n_v['ato']} takeovers caught, with "
+        f"{pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}% false challenges. On the generated data, where "
+        f"users have long histories, the proposed model caught {pct(gp['detection_rate'])}% against {pct(gb['detection_rate'])}% at "
+        f"{pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}% false challenges. Under load the service grew from two "
+        f"to four servers and answered {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. Risk scoring "
+        "gave a small gain over simple rules on generated data and no measurable gain on public data."), keep=2)
+    set_text(P_("Index Terms"), "account takeover, auto scaling, AWS, risk-based authentication, "
                                 "user behaviour analytics, zero trust.", keep=2)
 
     # ---- I. Introduction ----
     p = set_text(P_("[Introduce the problem"), (
-        "Stolen and reused passwords remain the most common way into cloud accounts. Zero-trust architectures "
-        "respond by evaluating every request on its own merits rather than trusting a network location [4], [5]. "
-        "The simplest zero-trust login policy, MFA on every sign-in, is secure but costly in user friction, while "
-        "static rules such as \"challenge on a new country\" are easy to understand but either miss attackers who "
-        "look local or challenge legitimate users who travel or change devices. Risk-based authentication (RBA) "
-        "addresses this by estimating how likely a login is to come from the real account owner and requiring "
-        "extra verification only for risky logins [1]–[3]."))
+        "Stolen and reused passwords are a common way into cloud accounts. Zero-trust architectures respond by "
+        "judging every request on its own merits instead of trusting a network location [4]. The "
+        "simplest zero-trust login policy, MFA on every sign-in, is secure but costly in user effort. Static rules "
+        "such as \"challenge on a new country\" are easy to explain but miss attackers who look local and challenge "
+        "honest users who travel or change devices. Risk-based authentication (RBA) estimates how likely a login is "
+        "to come from the real owner and asks for extra proof only when needed [1]–[3]."))
     p = para_after(p, (
-        "The problem is a natural fit for the cloud. Login telemetry grows continuously and must be stored "
-        "durably; profiles must be read and updated quickly from anywhere; traffic is "
-        "bursty, for example during credential-stuffing waves; and the decision service must be highly available "
-        "without paying for idle servers. Managed storage and serverless "
-        "compute give these properties with little operational effort."))
+        "The cloud fits this problem well. Login records grow all the time and need durable storage, traffic comes "
+        "in bursts, for example during password-guessing waves, and a login service must keep working when one "
+        "server or one data centre fails."))
     para_after(p, (
-        "In Phase 1 we proposed scoring every login from time, device, location and past behaviour and requiring "
-        "stronger verification only when risk is high, evaluated on detecting compromised accounts with few false "
-        "challenges. In Phase 2 we implemented the full pipeline and a working real-time prototype on AWS."))
-    bullets = [p_ for p_ in doc.paragraphs if p_.style.name == "List Paragraph"][:4]
-    set_text(bullets[0], "A working cloud-based prototype of a risk-adaptive authentication service (score, then "
-                         "allow, step up to MFA or block) deployed on AWS with " +
-                         ("S3, EC2 and Lambda." if s3_mode else "S3, EC2, Lambda, API Gateway and DynamoDB."))
-    set_text(bullets[1], f"A preprocessed login dataset of {ds['rows']:,} events stored in Amazon S3 and processed on EC2.")
-    set_text(bullets[2], "A static-rule baseline and a proposed learned, monotone user-behaviour risk model, compared "
-                         "experimentally with thresholds chosen on a validation split only.")
-    set_text(bullets[3], (f"Preliminary results showing higher takeover detection at a similar challenge budget "
-                          f"({pct(P['detection_rate'])}% vs. {pct(B['detection_rate'])}%) and a tunable low-friction "
-                          f"mode with {pct(fc_red_lf, 0)}% fewer false challenges."))
+        "Our objectives are to (1) score every login from time, device, network and past behaviour, (2) compare this "
+        "fairly with static rules, and (3) run it on AWS as a secure, scalable and monitored service. The improvement "
+        "we propose over the baseline is a graded, explainable score with three outcomes (allow, MFA, block) "
+        "instead of a yes/no rule. Phase 1 approved this idea; Phase 2 implements and tests it."))
+    bl = [x for x in doc.paragraphs if x.style.name == "List Paragraph"][:4]
+    set_text(bl[0], "A working prototype of a risk-adaptive authentication service on AWS, created from one "
+                    "CloudFormation template (VPC, EC2, load balancer, Auto Scaling, S3, DynamoDB, Lambda, IAM, CloudWatch).")
+    set_text(bl[1], f"Two datasets stored in Amazon S3 and processed on EC2: a sample of the public RBA dataset [7] "
+                    f"({VD['rows']:,} logins) and generated data ({GD['rows']:,} logins).")
+    set_text(bl[2], "A static-rule baseline and a proposed monotone risk model, compared with all settings "
+                    "chosen before the test period.")
+    set_text(bl[3], "An evaluation with confidence intervals: the model is better than simple rules on generated data with long "
+                    "user histories, but not measurably better on public data, where most users log in only a few times.")
     set_text(P_("[End with a one-sentence outline"), (
-        "Section II reviews related work, Section III describes the dataset, Section IV the cloud architecture, "
+        "Section II reviews related work, Section III describes the data, Section IV the cloud architecture, "
         "Section V the methods, Section VI the experimental setup, Section VII the results, and Sections VIII and "
         "IX the limitations and conclusions."))
 
     # ---- II. Related Work ----
     p = set_text(P_("[Briefly review 3–6"), (
-        "Freeman et al. [1] introduced a statistical RBA model that compares the probability of a login's IP "
-        "address and user agent across all users with its probability for the claimed user, and showed on "
-        "LinkedIn data that it separates attackers from owners far better than rules. It uses only login history "
-        "and was evaluated offline. Our UBA component follows this likelihood-ratio idea, adds zero-trust context "
-        "signals, and runs it as an online cloud service."))
+        "Freeman et al. [1] introduced the statistical RBA model that compares how common a login's IP address and "
+        "browser are for all users with how common they are for this user. It was tested offline. Our "
+        "behaviour score follows this idea and adds context signals and an online cloud service."))
     p = para_after(p, (
-        "Wiefling et al. [2] studied RBA as deployed by major online services and found that the features and "
-        "thresholds are undisclosed and differ widely, which makes such systems hard to reproduce or audit. In a "
-        "later study on a large real single-sign-on service [3] they showed that IP- and user-agent-based RBA can "
-        "strongly reduce account takeovers with few extra challenges, and published a login dataset [7] whose "
-        "schema our data follows. Neither work provides a deployable cloud implementation."))
+        "Wiefling et al. [2] studied RBA at large online services and found that features and thresholds are not "
+        "disclosed. In [3] they evaluated RBA on a large Norwegian sign-on service and published the dataset [7] "
+        "that we use. Makowski and Pöhn [8] repeated such black-box tests in 2023 and again found "
+        "undocumented behaviour that differs between providers. These studies explain RBA but do not give a cloud deployment."))
     p = para_after(p, (
-        "NIST SP 800-207 [4] defines zero-trust architecture: a policy engine decides each access request from "
-        "identity, device and context signals. Google's BeyondCorp [5] put this into practice for employees with "
-        "managed devices. Both define architectures rather than a scoring algorithm, and BeyondCorp relies on a "
-        "device inventory that consumer or bring-your-own-device logins do not have. Our system implements the "
-        "policy-engine role for logins with behaviour-based signals only."))
+        "Unsel et al. [9] added the Freeman model to OpenStack as an open-source plugin. Their goal is a reference "
+        "implementation inside one identity product; we build a separate service on AWS and measure its "
+        "scaling as well as its detection."))
+    p = para_after(p, (
+        "Two 2026 papers are close to ours. Sasikumar and Nagarajan [10] combine several classifiers with fuzzy logic and report "
+        "98.7% F1. Ombiro [11], a preprint, uses a 1.1% sample of the same public dataset and shows that no scorer is "
+        "best against every attacker, and that keeping the number of challenges fixed does not by itself give security. We "
+        "therefore report detection and false challenges together, with confidence intervals."))
     para_after(p, (
-        "Amazon Cognito offers adaptive authentication that labels sign-ins as low, medium or high risk and can "
-        "require MFA [6]. Its model is a black box that cannot be inspected, tuned against labelled incidents or "
-        "used outside Cognito user pools. Our engine exposes every signal and its contribution, lets the operator "
-        "choose the challenge budget, and can sit behind any identity provider."))
+        "NIST SP 800-207 [4] defines the policy engine that decides each request, the role our service plays. "
+        "BeyondCorp [5] relies on an inventory of managed devices, which consumer logins do not have. Amazon Cognito [6] offers "
+        "adaptive authentication, but its model cannot be inspected; ours shows every signal."))
 
     # ---- III. Dataset ----
-    set_text(P_("[Name the dataset"), (
-        "Public login data with labelled account takeovers is scarce because login logs are highly sensitive. The "
-        "largest public set, the RBA dataset of Wiefling et al. [7], has no geolocation coordinates and very few "
-        "takeover labels. We therefore built a reproducible generator (rba/generate_data.py) that produces login "
-        "telemetry with the same schema, plus coordinates. Legitimate behaviour includes realistic benign "
-        "anomalies: travel (25% of users), new and shared devices, VPN use, dynamic IP changes, browser "
-        "auto-updates and password typos. Three attack campaigns are injected: credential stuffing from bot and "
-        "proxy IP addresses, phishing-based takeovers from another country, and targeted local takeovers that "
-        "imitate the victim's country, network type and device. Our preprocessing also maps the Kaggle RBA dataset "
-        "so it can be used in the final phase. Table I summarises the data."))
+    full = F["full"]
+    p = set_text(P_("[Name the dataset"), (
+        "*Public data.* The RBA dataset of Wiefling et al. [7] (licence CC BY 4.0) has one row per login "
+        "attempt at an online service in Norway. It is not a raw log: to protect people, its authors "
+        "synthesized it from the real logins and kept the statistical relations between features. We counted "
+        f"{full['logins']:,} attempts of {full['users']:,} users, but only {full['takeover_logins']} are labelled as account "
+        f"takeovers. Half of the users have at most {full['successful_logins_per_user']['0.5']:.0f} successful logins. We keep every user with a "
+        f"takeover and {F['random_users']:,} other users drawn at random (seed {F['seed']}), with all their logins."))
+    para_after(p, (
+        "*Generated data.* Our generator (rba/generate_data.py) adds what the public set lacks: "
+        f"coordinates, attack types and long histories ({GD['users']:,} users, 120 days). Honest users travel, change devices, use VPNs "
+        "and mistype passwords. Three attacks are injected: credential stuffing, phishing from another "
+        "country, and targeted attacks that copy the victim's country and device. Table I summarises both sets."))
     fill_table(T[1], [
-        ["Name and source", "Synthetic RBA login telemetry (own generator, seed 42; schema of [7])"],
-        ["Size", f"{ds['rows']:,} login attempts, {ds['users']:,} users, 120 days"],
-        ["Features / attributes", "11: IP, ASN, country, city, lat/lon, device type, OS, browser, hour of day, success"],
-        ["Classes / labels", f"legitimate vs. account takeover ({ds['ato_logins']} takeover logins, "
-                             f"{ds['compromised_accounts']} accounts); attack type"],
-        ["Train / validation / test split", "60 / 20 / 20 % by time (warm-up, validation, test)"],
-        ["Cloud storage location", f"s3://{bucket}/raw/ and /processed/"],
-    ])
-
-    p = set_text(P_("[Describe each preprocessing step"), (
-        "Preprocessing (rba/preprocess.py) runs on the EC2 worker and reads the raw file directly from S3. The "
-        "steps are: (1) map the schema (synthetic or Kaggle columns); (2) drop rows without a user or timestamp; "
-        "(3) normalise strings and replace missing categorical values with \"unknown\"; (4) reduce browser and OS "
-        "versions to the major version; (5) remove duplicate events "
-        f"({ds['duplicates_removed']} removed); (6) derive epoch time and a four-hour time-of-day bin; (7) sort "
-        "chronologically and split by time into warm-up (60%), validation (20%) and test (20%) periods. A "
-        "temporal split prevents future behaviour from leaking into user profiles. No encoding or normalisation "
-        "is needed for the categorical features because the model works with frequency counts. Class imbalance "
-        f"(takeovers are {100 * ds['ato_logins'] / ds['successful_logins']:.2f}% of successful logins) is handled "
-        "with class weights during training rather than by resampling, so that measured false-challenge rates "
-        "stay realistic."))
+        ["Public: source", "RBA dataset [7], synthesized by its authors from real logins; our sample"],
+        ["Public: size", f"{VD['rows']:,} logins, {VD['users']:,} users, {VD['ato_logins']} takeovers, Feb–Nov 2020"],
+        ["Public: train / val. / test", "Feb–May / Jun–Jul / Aug–Nov 2020 ({warmup} / {val} / {test} takeovers)".format(**VD["split_ato"])],
+        ["Generated: size", f"{GD['rows']:,} logins, {GD['users']:,} users, {GD['ato_logins']:,} takeovers, 120 days"],
+        ["Generated: train / val. / test", "60 / 20 / 20% by time ({warmup} / {val} / {test} takeovers)".format(**GD["split_ato"])],
+        ["Features", "IP, ASN, country, city, device type, OS, browser, hour, success; lat/lon (generated only)"],
+        ["Labels", "legitimate or account takeover"],
+        ["Cloud storage", f"s3://{bucket}/raw/ and /processed/"],
+    ], header=["Property", "Value"])
+    set_table_width(T[1], 3.4, [1.15, 2.25])
+    set_text(P_("[Describe each preprocessing step"), (
+        "Preprocessing (rba/preprocess.py) runs on the EC2 worker and reads the raw files directly from S3: (1) map "
+        "both sources to one schema; (2) drop rows without user or time; (3) clean strings and mark missing values "
+        "as \"unknown\"; (4) shorten browser and OS versions to the major version; (5) remove duplicates "
+        f"({VD['duplicates_removed']} public, {GD['duplicates_removed']} generated); (6) derive a four-hour time-of-day bin; (7) sort by time and split by "
+        "time, so the future never leaks into a profile. In the public data no takeover is labelled after November "
+        f"2020, so the {VD['after_label_period_removed']:,} sampled logins after that month are left out. We fixed this split from the label "
+        "counts alone, before running any method. The rare takeover class is handled with class weights, not by "
+        "resampling, so false-challenge rates stay realistic."))
     set_text(P_("[Explain how the raw and processed data"), (
-        f"All artefacts live in one private bucket, s3://{bucket}, organised by prefix: raw/ (generated telemetry, "
-        "gzip CSV), processed/ (clean event stream and dataset_summary.json), results/<run-id>/ (metrics, scored "
-        "logins, figures, job log), model/ (risk-model configuration, population statistics and user profiles "
-        "consumed by Lambda) and code/ (the code bundle pulled by EC2). Public access is blocked at bucket level, "
-        "objects are encrypted with SSE-S3, and only the EC2 instance role and the Lambda role can read them."))
+        f"One private bucket, s3://{bucket}, holds everything: raw/ (the original public zip file, the sample and the generated "
+        "data), processed/, results/<run-id>/ (metrics, scored logins, figures, logs), model/ and code/. The EC2 "
+        "jobs read and write S3 directly. All four Block Public Access settings are on, files are encrypted, and a bucket "
+        "policy refuses connections without HTTPS. Versioning is on so that an overwritten model or result "
+        "can be restored. A lifecycle rule moves raw/ to the cheaper Infrequent Access class after 30 days because raw data "
+        "is read rarely."))
 
     # ---- IV. Architecture ----
-    set_text(P_("[Describe the end-to-end flow"), (
-        "Fig. 1 shows the two paths of the system. In the batch path, the code bundle and raw data are stored in "
-        "S3 (1); an EC2 worker started by deploy/launch_ec2_job.py preprocesses the data, replays the login "
-        "stream, trains the risk model, runs all experiments and writes processed data, results and model "
-        "artefacts back to S3 (2), then terminates itself. In the real-time path, a client (the login service or "
-        "our web demo) sends the context of a login that passed the password check " +
-        ("over HTTPS to the Function URL of " if s3_mode else "to API Gateway, which invokes ") +
-        "the Lambda risk engine. Lambda loads the model and population statistics from S3 at cold start (3), reads "
-        f"the user's behaviour profile from {'S3' if s3_mode else 'DynamoDB'}, updates the per-IP sliding window, computes the risk score "
-        "and returns ALLOW, STEP_UP or BLOCK. Every decision is written to " +
-        ("an audit prefix in S3" if s3_mode else "a DynamoDB audit table") + " and to "
-        "CloudWatch Logs. Profiles learned in batch are bulk-loaded into " +
-        ("the live state prefix in S3" if s3_mode else "DynamoDB") + " (4) and are then updated online "
-        "after every allowed or MFA-verified login. " +
-        ("The AWS Academy Sandbox used for this run does not allow creating DynamoDB tables, so the live state is "
-         "kept as one small JSON object per user and per decision in S3. The handler supports both stores, and "
-         "DynamoDB remains the better choice in production because of its lower latency and atomic updates."
-         if s3_mode else "IAM roles give each component only the access it needs.")))
-    picture_in_cell(T[2].rows[0].cells[0], os.path.join(ROOT, "docs", "architecture.png"), 6.8)
+    p = set_text(P_("[Describe the end-to-end flow"), (
+        "Fig. 1 shows what is deployed. *Real-time path:* (1) a user opens the demo page or a login service sends a "
+        "login; (2) the internet gateway passes it to the Application Load Balancer in the two public subnets; (3) the load balancer "
+        "picks a healthy web server in one of two private subnets; (4) the server reads the user's profile "
+        "from DynamoDB, computes the score, answers ALLOW, STEP_UP or BLOCK, and stores the decision."))
+    para_after(p, (
+        "*Batch path:* (A) the EC2 worker downloads the public dataset from Zenodo through the NAT gateway; (B) it reads "
+        "code and data from S3 and writes processed data, results and, for the generated data, the live model back; (C) a new profiles file in S3 starts a "
+        "Lambda function, which (D) copies the profiles into DynamoDB; (E) web servers load the model from S3 when "
+        "they start. One CloudFormation template "
+        "(infra/template.yaml) creates everything except the batch worker and the cost alert, which our scripts create."))
+    picture_in_cell(T[2].rows[0].cells[0], os.path.join(ROOT, "docs", "architecture.png"), 6.3)
     set_table_width(T[2], 7.0)
-    fig1_cap = P_("Fig. 1.")
-    set_text(fig1_cap, "Cloud architecture of the proposed risk-adaptive authentication system on AWS, showing the "
-                       "services used and the batch (top) and real-time (bottom) data flows.", keep=1)
-    # make Fig. 1 span both columns: end the 2-column section before it, a 1-column section after it
-    before = Paragraph(T[2]._tbl.getprevious(), fig1_cap._parent)
+    fig1 = P_("Fig. 1.")
+    set_text(fig1, "Deployed AWS architecture with Region, Availability Zones, subnets and services. Orange numbers: real-time "
+                   "login path. Blue letters: batch path.", keep=1)
+    before = Paragraph(T[2]._tbl.getprevious(), fig1._parent)  # Fig. 1 spans both columns
     section_break_after(before, 2)
-    section_break_after(fig1_cap, 1)
-
-    live_rows = ([
-        ["Lambda Function URL", "HTTPS decision API", "4 routes, CORS, public (prototype)"],
-        ["Amazon S3 (state/)", "Profiles, IP windows, audit log",
-         "JSON objects, SSE-S3" + (", lifecycle expiry" if ttl else "")],
-    ] if s3_mode else [
-        ["Amazon API Gateway", "HTTPS decision API", "HTTP API, 4 routes, CORS, $default stage"],
-        ["Amazon DynamoDB", "Profiles, IP windows, audit log", "3 tables, on-demand, TTL, encrypted"],
-    ])
+    section_break_after(fig1, 1)
     fill_table(T[3], [
-        ["Amazon S3", "Raw / processed data, results, model, code", f"{region}, Standard, SSE-S3, public access blocked"],
-        ["Amazon EC2", "Preprocessing, training, experiments", f"{itype}, 2 vCPU, {4 if itype == 't3.medium' else 8} GiB, AL2023, 16 GB {volume} (encrypted), IMDSv2"],
-        ["AWS Lambda", "Real-time risk engine", "Python 3.12, 512 MB, 10 s timeout"],
-        *live_rows,
-        ["Amazon CloudWatch", "Decision logs and metrics", "Lambda log group, default retention"],
-        ["AWS IAM", "Access control", "Least-privilege Lambda and EC2 roles" if personal else "LabRole / LabInstanceProfile"],
-    ])
+        ["Amazon VPC", "Private network", "10.20.0.0/16, 2 public + 2 private subnets in 2 zones, internet gateway, 1 NAT, S3 and DynamoDB endpoints"],
+        ["Amazon EC2 (batch)", "Preprocessing, training, tests", f"{itype}, 2 vCPU, 8 GiB, 16 GB gp3, key pair rba-key"],
+        ["Amazon EC2 (web)", "Demo page and risk engine", "t3.micro, 2 vCPU, 1 GiB, 8 GB gp3, launch template rba-web"],
+        ["Load balancer, Auto Scaling", "Spread and scale traffic", f"Application LB; 2 to 4 servers, target 300 requests/min per server"],
+        ["Amazon S3", "Data, results, model, code", "Versioning, encryption, public access blocked"],
+        ["Amazon DynamoDB", "Profiles, IP activity, decisions", "3 tables, on-demand, encrypted"],
+        ["AWS Lambda", "Publishes a new model", "Python 3.12, 1024 MB, own role and log group"],
+        ["Amazon CloudWatch", "Monitoring", "Dashboard, 3 log groups, 3 alarms with e-mail"],
+        ["AWS IAM", "Access control", "3 roles, 3 member users"],
+    ], header=["Service", "Purpose", "Configuration"])
+    set_table_width(T[3], 3.4, [1, 1, 1.5])
+    p = para_after(Paragraph(T[3]._tbl.getnext(), fig1._parent) if T[3]._tbl.getnext().tag == qn("w:p") else fig1, "",
+                   like=P_("[Describe IAM roles/users"))
+    add_runs(p, (
+        f"*Why these servers.* The replay of logins uses one CPU core and keeps data and profiles in memory, so "
+        f"{itype} (8 GiB) is enough and is allowed on the AWS Free plan; a larger machine would not be faster. The risk engine is light: during the load test the "
+        "average CPU of the web servers (five-minute values) stayed below 15%, so t3.micro is sufficient. Both use Amazon Linux 2023 "
+        f"(AMI {cloud['image_id']}) and are set up by a user-data script that installs Python, gets the code "
+        "from S3 and starts the job or service. The batch worker terminates itself when it finishes, so it never sits idle."))
 
-    set_text(P_("[Describe IAM roles/users"), (
-        "The Lambda function and the EC2 worker run under IAM roles, never with user keys. " + (
-        "deploy/aws_setup.py creates two least-privilege roles: the Lambda role can only write logs, read "
-        "s3://bucket/model/* and get, put and update items in the three tables; the EC2 role can only list, read and "
-        "write the project bucket. Developer credentials belong to an IAM user, are kept in " if personal else
-        "In AWS Academy the provided LabRole and LabInstanceProfile are used because the lab does not allow creating "
-        "roles; in a normal account deploy/aws_setup.py creates least-privilege roles instead. Developer credentials "
-        "are temporary STS credentials kept in ") +
-        "~/.aws/credentials and are never stored in code or in the repository (.gitignore). S3 blocks all public "
-        "access and uses SSE-S3; " + ("the EC2 volume is" if s3_mode else "DynamoDB tables and the EC2 volume are") +
-        " encrypted at rest; EC2 requires IMDSv2 tokens; the API is served only over HTTPS. " +
-        (("S3 lifecycle rules delete the IP windows after one day and the audit records after 30 days, "
-          "limiting how long personal data is kept. " if ttl else "") if s3_mode else
-         "The audit table and the IP windows expire automatically through DynamoDB TTL, limiting how long personal "
-         "data is kept. ") + "The prototype API has no authorizer; in production "
-        "it would be callable only by the login service through an IAM or JWT authorizer inside the identity "
-        "provider's sign-in flow."))
+    sec = set_text(P_("[Describe IAM roles/users"), (
+        "*Roles.* No access key exists in the code or repository. Each part has its own role with only the rights it "
+        "needs: the batch role can read the code and can read and write only the project's data folders; the web role can read code/ and model/ "
+        "and use the three tables; the Lambda role can read one file and write one table. The "
+        "two EC2 roles also allow Session Manager, so no SSH is needed. Each "
+        "member has an IAM user with read-only rights. Our type of account (an AWS project on the Free plan) does not allow "
+        "IAM groups or console passwords, so policies are attached to the users directly and these users cannot sign in to the console."))
+    para_after(sec, (
+        "*Network.* Only the load balancer accepts traffic from the internet, on port 80. Web servers accept "
+        "port 8080 from the load balancer only, and nobody can connect to the batch worker. No security group opens SSH. "
+        "Public subnets route to the internet gateway. Private subnets have no public addresses and reach the internet only outwards "
+        "through the NAT gateway; S3 and DynamoDB traffic uses gateway endpoints instead. We use one NAT gateway to save cost; "
+        "production should use one per zone. Disks, bucket and tables are encrypted, and servers require IMDSv2. Visitors use "
+        "plain HTTP because a certificate needs a domain name we do not own, so the demo must not receive real passwords."))
 
-    lat_reqs = sum(r["requests"] for r in lat["levels"]) if lat else 1200
-    if s3_mode:  # per login: 1 GET, up to 3 PUTs, 1 LIST; about 0.2 s of Lambda at 0.5 GB
-        lam_cost = lat_reqs * (PRICE["lambda_req"] + 0.2 * 0.5 * PRICE["lambda_gb_s"]
-                               + 4 * PRICE["s3_put"] + PRICE["s3_get"])
-        load_cost = ds["users"] * PRICE["s3_put"]
-    else:
-        lam_cost = lat_reqs * (PRICE["lambda_req"] + PRICE["apigw_req"] + 0.03 * 0.5 * PRICE["lambda_gb_s"]
-                               + 3 * PRICE["ddb_wru"] + PRICE["ddb_rru"])
-        load_cost = ds["users"] * PRICE["ddb_wru"]
+    secs = R["gen_log"]["total_seconds"] + F["seconds"] + R["pub_log"]["total_seconds"]
+    fixed = PRICE["alb_hour"] + PRICE["nat_hour"] + 3 * PRICE["ipv4_hour"]
+    day = 24 * (fixed + 2 * PRICE["t3.micro"])
     set_text(P_("[Report the cloud resources consumed"), (
-        f"The complete EC2 job ran for {total_s / 60:.1f} min on a {itype} instance priced at "
-        f"${hourly:.4f} per hour, which is ${job_cost:.4f} per run. Storage is about 60 MB in S3 "
-        f"(${0.06 * PRICE['s3_gb_month']:.4f} per month). The {lat_reqs:,} requests of the load test cost about "
-        f"${lam_cost:.4f} in {'Lambda and S3' if s3_mode else 'Lambda, API Gateway and DynamoDB'} request charges. "
-        f"Loading {ds['users']:,} profiles costs {ds['users']:,} {'S3' if s3_mode else 'DynamoDB'} writes (${load_cost:.4f}). "
-        "Even with repeated runs during development the estimated total stays well below one US "
-        "dollar" + ". These are estimates from measured usage and us-east-1 on-demand list prices, not billed amounts" +
-        ("" if personal else "; the AWS Academy Sandbox showed us no budget or billing figures") + "."))
+        f"The three EC2 jobs (generated data, dataset download, public data) computed for {secs / 60:.0f} minutes in total on {itype} at "
+        f"${hour:.5f} per hour, about ${hour * secs / 3600:.2f}. The always-on parts cost more: load balancer "
+        f"${PRICE['alb_hour']:.3f}, NAT gateway ${PRICE['nat_hour']:.3f}, three public addresses ${3 * PRICE['ipv4_hour']:.3f} and two t3.micro "
+        f"servers ${2 * PRICE['t3.micro']:.3f} per hour, together about ${fixed + 2 * PRICE['t3.micro']:.2f} per hour or ${day:.2f} per day. Downloading the "
+        f"1.1 GB dataset through the NAT gateway cost about ${1.1 * PRICE['nat_gb']:.2f}. These are estimates from measured use and {region} list prices, "
+        "before small charges for storage, requests and logs; they are not billed amounts. The account has $100 of AWS credit, a budget alert "
+        "at $2.50 and $5, and the stack is deleted after grading with one command."))
 
     # ---- V. Methodology ----
     set_text(P_("[Describe the baseline solution"), (
-        "The baseline is the static policy many services use: challenge with MFA if the login comes from a "
-        "country never seen for the account, or from a device (browser family plus operating system) never seen "
-        "for the account; the first login of an account is always challenged. It has no parameters to tune, it "
-        "is easy to explain, and it reflects how \"new sign-in\" checks are commonly implemented, so it is a fair "
-        "reference. A stricter variant that treats every browser version as a new device is also reported."))
+        "The baseline is a common static policy: ask for MFA if the login comes from a country, or a device "
+        "(browser family plus operating system), never seen for the account. The first login of an account is "
+        "always challenged. It needs no training and is easy to explain, so it is a fair reference."))
     p = set_text(P_("[Describe your proposed improvement"), (
-        "The proposed engine replaces the yes/no rules with a graded risk score that combines three parts. "
-        "First, for each feature k in {IP, ASN, country, browser, OS, device type, hour bin}, a user-behaviour "
-        "analytics (UBA) term compares how common the observed value v is in the whole population with how common "
-        "it is for user u, following [1], with Bayesian smoothing so that unseen values receive a finite "
-        "penalty that grows with the length of the user's history:"))
+        "The proposed engine replaces yes/no rules with a graded risk score in three parts. First, for each feature k "
+        "in {IP, ASN, country, browser, OS, device type, hour bin}, a behaviour term compares how common the value v "
+        "is in the whole population with how common it is for user u, following [1], with smoothing for unseen values:"))
     eq = P_("[Equation, e.g.")
     set_text(eq, "r_k = log[ p̂(v) / p̂(v | u) ],  p̂(v | u) = (c_u(v) + α·p̂(v)) / (n_u + α)\t(1)")
     e2 = para_after(eq, "", like=eq)
     e2.add_run("speed = d_haversine(ℓ_last, ℓ) / Δt,   fan-out = |accounts(IP, 1 h)|\t(2)")
-    t1 = para_after(eq, (
-        "where c_u(v) is how often user u used value v, n_u is the user's number of verified logins and α = 1. "
-        "Positive r_k means the value is unusual for this user, negative means it is habitual. Second, zero-trust "
-        "context signals are computed on every request: travel speed since the last verified login, the number "
-        "of distinct accounts tried from the same IP in the last hour (credential stuffing), recent failed "
-        "passwords on the account and the time since the last login:"), like=p)
+    para_after(eq, (
+        "where c_u(v) is how often user u used value v, n_u is the number of the user's verified logins and α = 1. "
+        "Positive r_k means unusual for this user, negative means usual. Second, context signals are computed for "
+        "every request: travel speed since the last login, number of accounts tried from the same IP in the last hour, "
+        "recent failed passwords, and time since the last login:"), like=p)
     t2 = para_after(e2, (
-        "Third, a logistic regression combines the 13 standardised inputs f_j into one risk logit. All weights are "
-        "constrained to be non-negative (a monotone model): a more anomalous signal can never lower the risk, so "
-        "an attacker cannot gain a lower score by looking more unusual:"), like=p)
+        "Third, a logistic regression combines the 13 standardised inputs f_j into one score. All weights must be "
+        "zero or positive (a monotone model), so a more unusual signal can never lower the risk:"), like=p)
     e3 = para_after(t2, "", like=eq)
     e3.add_run("z = b + Σ_j β_j (f_j − μ_j) / σ_j,  β_j ≥ 0\t(3)")
     t3 = para_after(e3, (
-        "The model is fitted on the warm-up period only, with class-balanced weights and L2 regularisation. The "
-        "decision has three tiers, with thresholds τ_s (step-up) and τ_b (block) chosen on the validation period:"),
-        like=p)
+        "The model is fitted on the training period only, with class weights and L2 regularisation. Two "
+        "thresholds, τ_s and τ_b, are chosen on the validation period:"), like=p)
     e4 = para_after(t3, "", like=eq)
     e4.add_run("ALLOW if z < τ_s;  STEP_UP (MFA) if τ_s ≤ z < τ_b;  BLOCK if z ≥ τ_b\t(4)")
     para_after(e4, (
-        "τ_b is set so that at most 0.05% of legitimate validation logins would be blocked. τ_s is set to the "
-        "baseline's validation challenge rate, which compares both methods at the same user-friction budget. A "
-        "second, low-friction τ_s that maximises validation F1 is also reported. Profiles learn only from logins "
-        "that are allowed or pass MFA, so an attacker who is challenged cannot poison the victim's profile."),
-        like=p)
-
-    lib = env["libs"]
+        "τ_b blocks at most 0.05% of legitimate validation logins. τ_s is set to the baseline's challenge rate on "
+        "validation, so both methods get the same budget of challenges. A second, low-friction τ_s that maximises "
+        "validation F1 is also reported. Profiles learn only from allowed or MFA-verified logins, so a "
+        "challenged attacker cannot train the victim's profile."), like=p)
     set_text(P_("[Programming language, libraries"), (
-        f"The prototype is written in Python {env['python']} with NumPy {lib['numpy']}, pandas {lib['pandas']}, "
-        f"scikit-learn {lib['scikit-learn']}, SciPy (constrained L-BFGS-B fit), Matplotlib and boto3. The scoring "
-        "core (rba/scoring.py) is pure Python without dependencies and is shipped unchanged inside the Lambda "
-        "package, so the scores measured in the experiments are exactly the scores served online. Main modules: "
-        "generate_data, preprocess, engine (chronological replay: score first, learn after verification), "
-        "experiments, plots and pipeline. The cloud side is in lambda_fn/handler.py and deploy/ (resource "
-        "provisioning with boto3, the EC2 job launcher, profile loader, load test and teardown); demo/index.html "
-        f"is the live demo page. Code repository: {REPO_URL}."))
+        f"The prototype uses Python {env['python']}, NumPy {lib['numpy']}, pandas {lib['pandas']}, scikit-learn "
+        f"{lib['scikit-learn']}, SciPy, Matplotlib and boto3. The scoring file (rba/scoring.py) is plain Python and is the same file in "
+        "the experiments and on the web servers, so offline and live scores match. Main modules: fetch_real, "
+        "generate_data, preprocess, engine (replays logins in time order: score first, learn after), experiments, plots "
+        "and pipeline; webapp/server.py is the live service; infra/ holds the CloudFormation template, the "
+        f"script that creates and deletes the stack, and the scaling test. Code: {REPO_URL}."))
 
     # ---- VI. Experimental setup ----
-    seed_txt = (f" To check robustness, the full experiment was repeated with {len(seeds['seeds'])} different data "
-                f"seeds ({', '.join(map(str, seeds['seeds']))})." if seeds else "")
     set_text(P_("[Describe the execution environment"), (
-        f"All experiments ran on {where} ({env.get('cpus', '?')} vCPU, Python {env['python']}"
-        + (f", instance {cloud['instance_id']}" if on_aws else "") + "), reading inputs from and writing outputs "
-        "to S3. The live API was measured from a client outside AWS over the public internet. Each successful "
-        "password login is a test case: positives are takeover logins, negatives are legitimate logins. Metrics are "
-        "the detection rate (share of takeover logins challenged or blocked), the false-challenge rate (share of "
-        "legitimate logins challenged, which measures user friction), precision, F1, ROC AUC, and "
-        "compromised-account detection (share of compromised accounts with at least one challenged takeover "
-        "login). These measure the project goal directly: catch compromised accounts with few false challenges. "
-        f"Hyperparameters: α = 1, per-term clipping [−3, 6], L2 = 1, 1-hour context windows, 900 km/h travel limit. "
-        f"The test period has {n_test_legit:,} legitimate and {n_test_ato} takeover logins. Random seed 42 is used "
-        f"for data, model and sampling, so runs are reproducible.{seed_txt}"))
+        f"All experiments ran on 17 December 2026 on EC2 {itype} instances in {region} (public data: {cloud['instance_id']}; generated "
+        f"data: {G['environment']['cloud']['instance_id']}), reading from and writing to S3. Every login with a correct password is a test case. Metrics "
+        "are the detection rate (share of takeovers challenged or blocked), the false-challenge rate (share of "
+        "legitimate logins challenged, which measures user effort), F1 and the area under the ROC curve (AUC). For the small number of "
+        "public takeovers we add 95% Wilson intervals and an exact McNemar test. Settings: α = 1, "
+        "terms clipped to [−3, 6], L2 = 1, one-hour windows, 900 km/h travel limit; they were set on the generated data and not "
+        f"changed for the public data. The test periods hold {n_v['legit']:,} legitimate logins and {n_v['ato']} takeovers (public) and {n_g['legit']:,} and "
+        f"{n_g['ato']} (generated). The seed is 42; the generated experiment is repeated with {len(seeds['seeds'])} seeds. A second run of the generated experiment "
+        "in another AWS account (t3.medium, us-east-1) gave identical detection results."))
 
     # ---- VII. Results ----
-    set_text(P_("[Report genuine results"), (
-        f"Table III compares the methods on the test period. At a similar challenge rate "
-        f"({pct(P['false_challenge_rate'], 2)}% vs. {pct(B['false_challenge_rate'], 2)}%), the proposed model "
-        f"detects {pct(P['detection_rate'])}% of takeover logins against {pct(B['detection_rate'])}% for the "
-        f"baseline, and {pct(P['account_detection'])}% of compromised accounts against "
-        f"{pct(B['account_detection'])}%. With the low-friction threshold it challenges only "
-        f"{pct(LF['false_challenge_rate'], 2)}% of legitimate logins ({pct(fc_red_lf, 0)}% fewer than the "
-        f"baseline) and reaches the highest F1 ({LF['f1']:.2f}), at the cost of lower detection "
-        f"({pct(LF['detection_rate'])}%). The stricter device rule challenges {pct(BS['false_challenge_rate'], 1)}% "
-        "of legitimate logins, mostly after browser updates, without detecting more. Time is the total scoring time "
-        f"for all logins on {worker} (plus training for the proposed model); cost is that time at the "
-        f"{itype} price."))
-    b_time = eng["baseline_time_s"]
-    p_time = eng["score_time_s"] + tim["train_s"]
-    rows3 = [
-        ["Baseline (static rules)", pct(B["detection_rate"]), pct(B["false_challenge_rate"], 2), f"{B['f1']:.3f}",
-         f"{b_time:.2f}", f"{hourly * b_time / 3600:.6f}"],
-        ["Proposed (same budget)", pct(P["detection_rate"]), pct(P["false_challenge_rate"], 2), f"{P['f1']:.3f}",
-         f"{p_time:.2f}", f"{hourly * p_time / 3600:.6f}"],
-        ["Proposed (low-friction)", pct(LF["detection_rate"]), pct(LF["false_challenge_rate"], 2),
-         f"{LF['f1']:.3f}", f"{p_time:.2f}", f"{hourly * p_time / 3600:.6f}"],
-        ["Improvement (same budget)", f"{100 * (P['detection_rate'] - B['detection_rate']):+.1f} pp",
-         f"{100 * (P['false_challenge_rate'] - B['false_challenge_rate']):+.2f} pp",
-         f"{P['f1'] - B['f1']:+.3f}", f"{100 * (p_time / b_time - 1):+.0f} %", "≈ 0"],
-    ]
-    # the template table has 5 columns; add a 6th by cloning the last cell of every row
-    for tr in T[4]._tbl.tr_lst:
+    body_like = set_text(P_("[Report genuine results"), (
+        f"Table III and Fig. 2 compare the methods. *Public data:* the proposed model caught {vp['TP']} of {n_v['ato']} takeovers "
+        f"(95% interval {ci('proposed')}) and the baseline {vb['TP']} ({ci('baseline')}), while the model challenged slightly more legitimate logins "
+        f"({pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}%). One extra catch is not a "
+        f"significant difference (McNemar p = {U['mcnemar_exact_p']:.2f}): the methods are tied. The low-friction setting is not usable here; it "
+        f"caught only {vl['TP']}. *Generated data:* the model caught {gp['TP']} of {n_g['ato']} takeovers against {gb['TP']}, with "
+        f"{pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}% false challenges. In this single run the gain could be chance "
+        f"(p = {s42['mcnemar_exact_p']:.2f}), but over all five seeds the model alone caught {s5['only_proposed_caught']} takeovers and the baseline alone {s5['only_baseline_caught']} "
+        "(p < 0.001; several takeovers can hit the same user, so this p-value is optimistic). Time is the total scoring time, plus training for "
+        "the model; cost is that time at the EC2 price."))
+
+    def row(name, m, v, proposed):
+        t = m["engine"]["score_time_s"] + m["timing"]["train_s"] if proposed else m["engine"]["baseline_time_s"]
+        return [name, pct(v["detection_rate"]), pct(v["false_challenge_rate"], 2), f"{v['f1']:.3f}", f"{t:.2f}", f"{1e4 * hour * t / 3600:.1f}"]
+
+    def diff(name, b, p):
+        return [name, f"{100 * (p['detection_rate'] - b['detection_rate']):+.1f}",
+                f"{100 * (p['false_challenge_rate'] - b['false_challenge_rate']):+.2f}", f"{p['f1'] - b['f1']:+.3f}".replace("-0.000", "0.000").replace("+0.000", "0.000"), "", ""]
+    for tr in T[4]._tbl.tr_lst:  # the template table has 5 columns; add a 6th
         if len(tr.tc_lst) < 6:
             tr.append(deepcopy(tr.tc_lst[-1]))
-    grid = T[4]._tbl.tblGrid
-    if len(grid.gridCol_lst) < 6:
-        grid.append(deepcopy(grid.gridCol_lst[-1]))
-    fill_table(T[4], rows3, header=["Approach", "Detect. (%)", "False ch. (%)", "F1", "Time (s)", "Cost ($)"])
-    set_table_width(T[4], 3.4)
+    g = T[4]._tbl.tblGrid
+    if len(g.gridCol_lst) < 6:
+        g.append(deepcopy(g.gridCol_lst[-1]))
+    fill_table(T[4], [
+        row("Public: baseline", V, vb, False), row("Public: proposed", V, vp, True),
+        row("Public: low-friction", V, vl, True), diff("Public: difference (points)", vb, vp),
+        row("Generated: baseline", G, gb, False), row("Generated: proposed", G, gp, True),
+        row("Generated: low-friction", G, gl, True), diff("Generated: difference (points)", gb, gp)],
+        header=["Approach", "Detect. (%)", "False ch. (%)", "F1", "Time (s)", "Cost (10⁻⁴ $)"])
+    set_table_width(T[4], 3.4, [1.5, 0.85, 0.8, 0.8, 0.7, 0.85])
+    for c in (c for row in T[4].rows for c in row.cells):
+        for x in c.paragraphs[0].runs:
+            x.font.size = Pt(8)
 
-    picture_in_cell(T[5].rows[0].cells[0], os.path.join(results, "figures", "fig_comparison.png"), 3.25)
+    figs = os.path.join(results, "figures")
+    picture_in_cell(T[5].rows[0].cells[0], os.path.join(figs, "fig_two_datasets.png"), 3.2)
     fig2 = P_("Fig. 2.")
-    set_text(fig2, "Detection rate (left) and false-challenge rate (right) on the test period, in percent of "
-                   "takeover and legitimate logins respectively. Higher detection and lower false challenges are better.",
-             keep=1)
-    # extra figures and ablation table after Fig. 2
-    pic = picture_par(fig2, os.path.join(results, "figures", "fig_roc.png"))
-    cap3 = caption_after(pic, fig2, "Fig. 3.", "Detection rate versus false-challenge rate on the test period "
-                         "(ROC curves, x-axis truncated at 3%). Dots mark the baseline and the deployed operating point.")
-    abl_intro = para_after(cap3, (
-        f"Fig. 3 and Table IV show where the gain comes from. The unsupervised UBA score alone already reaches an "
-        f"AUC of {A['UBA only (unsupervised)']['auc']:.3f}; adding context signals improves it slightly; learning "
-        f"the weights raises low-false-challenge detection further. An unconstrained regression reaches "
-        f"AUC {A['Learned model, unconstrained']['auc']:.3f}, but it learned negative weights for failed passwords "
-        f"({wu['failed_attempts']:.2f}) and impossible travel ({wu['impossible_travel']:.2f}). In our functional "
-        "test of the Lambda engine it allowed an obvious takeover (new country, headless browser, impossible "
-        "travel, three failed passwords). The monotone model blocks this login and loses almost no accuracy, "
-        "so it is the one we deploy."), like=find_par(doc, "Table III compares"))
-    tl = para_after(abl_intro, "TABLE IV", like=P_("TABLE III"))
-    tl2 = para_after(tl, "Ablation of the Proposed Risk Score (Test Period)", like=P_("Comparison of Baseline"))
-    t_abl = table_after(tl2, T[4], ["Variant", "AUC", "Detect. (%)", "False ch. (%)", "F1"], [
-        [k.replace(" (unsupervised)", "").replace("Proposed (learned risk model)", "Learned, monotone (ours)"),
-         f"{v['auc']:.4f}", pct(v["detection_rate"]), pct(v["false_challenge_rate"], 2), f"{v['f1']:.3f}"]
-        for k, v in A.items()])
-    set_table_width(t_abl, 3.4)
-    note = para_after(tl2)          # lands between caption and table ...
-    t_abl._tbl.addnext(note._p)     # ... so move it below the table (spacer line)
-    note_txt = para_after(note, (
-        "Variants in Table IV use the max-F1 validation threshold. "
-        f"With its block tier, the deployed model blocks {pct(blk['block_rate_ato'], 0)}% of takeover logins outright "
-        f"while blocking only {pct(blk['block_rate_legit'], 2)}% of legitimate ones; the baseline can only challenge."),
-        like=find_par(doc, "Table III compares"))
-    pic4 = picture_par(note_txt, os.path.join(results, "figures", "fig_by_attack.png"))
-    caption_after(pic4, fig2, "Fig. 4.", "Detection rate per attack type on the test period (n = takeover logins "
-                  "of each type), baseline vs. proposed at the same challenge budget.")
+    set_text(fig2, "Share of takeovers caught (with 95% intervals; higher is better) and of legitimate logins challenged (lower is "
+                   "better; note the different scales), for both datasets.", keep=1)
+    pic = picture_par(fig2, os.path.join(results, "real_data", "figures", "fig_roc.png"), 3.1)
+    cap = caption_after(pic, fig2, "Fig. 3.", "Public data: detection rate against false-challenge rate (ROC curves). "
+                        "Dots mark the baseline and our operating point.")
+    txt = para_after(cap, (
+        f"Table IV shows the parts of the score. The learned model ranks logins slightly better than the behaviour terms "
+        f"alone on both datasets. Without the sign rule the AUC is higher on the public data ({vA[UNC]['auc']:.3f} against {vA[PROP]['auc']:.3f}), but "
+        f"that model learns, for example, that more failed passwords mean less risk (weight {guw['failed_attempts']:.2f} on the generated data). An attacker could "
+        "use this, so we keep the monotone model and accept the lower AUC."), like=body_like)
+    tl = para_after(txt, "TABLE IV", like=P_("TABLE III"))
+    tl2 = para_after(tl, "Parts of the Proposed Score (Test Period)", like=P_("Comparison of Baseline"))
+    names = {"UBA only (unsupervised)": "Behaviour terms only", "UBA + context (unsupervised)": "Behaviour + context",
+             UNC: "Learned, no sign rule", PROP: "Learned, monotone (ours)"}
+    t_abl = table_after(tl2, T[4], ["Variant", "AUC, public", "AUC, generated"],
+                        [[names[k], f"{vA[k]['auc']:.3f}", f"{gA[k]['auc']:.3f}"] for k in gA])
+    set_table_width(t_abl, 3.4, [1.8, 0.9, 1.1])
+    for x in tl.runs + tl2.runs:
+        x.font.size = Pt(8)
+    for x in tl2.runs:
+        x.font.small_caps = True
+    note = para_after(tl2)
+    t_abl._tbl.addnext(note._p)
+    at = G["by_attack"]
+    txt2 = para_after(note, (
+        f"Fig. 4 splits the generated takeovers by attack type. Targeted attacks, which copy the victim's country and device, are the hardest: "
+        f"the model caught {pct(at['targeted']['proposed'], 0)}% and the baseline {pct(at['targeted']['baseline'], 0)}% of {at['targeted']['n']}. The model's block tier stopped "
+        f"{pct(gA[PROP]['block_rate_ato'], 0)}% of the generated takeovers outright, but only {pct(vA[PROP]['block_rate_ato'], 0)}% of the public ones."), like=body_like)
+    pic = picture_par(txt2, os.path.join(figs, "fig_by_attack.png"), 3.1)
+    caption_after(pic, fig2, "Fig. 4.", "Generated data: share of takeovers caught per attack type (n = takeovers in the test period).")
 
     # ---- B. Cloud performance ----
-    scal = m.get("scaling", [])
-    perf = (f"On {worker} the end-to-end job took {total_s:.0f} s: data generation "
-            f"{steps.get('generate', 0):.0f} s, preprocessing from S3 {steps.get('preprocess', 0):.0f} s and the "
-            f"main experiment {steps.get('experiments', 0):.0f} s. The streaming engine processed "
-            f"{tim['events_per_s']:,.0f} login events per second on one core; scoring one login takes "
-            f"{eng['mean_score_latency_us']:.1f} µs for the proposed model and "
-            f"{eng['mean_baseline_latency_us']:.1f} µs for the rules, so model cost is negligible compared with "
-            f"network and database latency. Model training took {tim['train_s']:.2f} s.")
-    if scal:
-        perf += (f" Fig. 5 shows that batch time grows linearly with the data: {scal[0]['events']:,} events took "
-                 f"{scal[0]['seconds']:.1f} s and {scal[-1]['events']:,} events {scal[-1]['seconds']:.1f} s, at a "
-                 "constant throughput, so larger datasets can be processed by sharding users across workers.")
-    if lat:
-        lv = lat["levels"]
-        perf += (f" The live API (Fig. 6) answered {sum(r['requests'] for r in lv):,} replayed test logins with "
-                 f"{sum(r['errors'] for r in lv)} errors. The median end-to-end latency was {lv[0]['p50_ms']:.0f} ms "
-                 f"with one client and {lv[-1]['p50_ms']:.0f} ms (p95 {lv[-1]['p95_ms']:.0f} ms) with "
-                 f"{lv[-1]['concurrency']} concurrent clients, where throughput reached {lv[-1]['throughput_rps']:.0f} "
-                 "requests per second. Lambda scaled out automatically with no configuration. The time inside Lambda, "
-                 f"including {'S3' if s3_mode else 'DynamoDB'} reads and writes, was {lv[0]['lambda_server_p50_ms']:.0f} ms "
-                 "at the median; the rest is mostly the network path from the client, which opens a new TLS "
-                 "connection for every request.")
-    else:
-        perf += " [TODO: run deploy/load_test.py against the deployed API and rebuild the report to add the live-API latency results here.]"
-    p = set_text(P_("[Report cloud-specific measurements"), perf)
-    if scal:
-        pic5 = picture_par(p, os.path.join(results, "figures", "fig_scaling.png"))
-        p = caption_after(pic5, fig2, "Fig. 5.", "Batch processing time on the EC2 worker for growing subsets of "
-                          "users (x-axis: thousands of login events; labels: throughput).")
-    if lat and os.path.exists(os.path.join(results, "figures", "fig_lambda_latency.png")):
-        pic6 = picture_par(p, os.path.join(results, "figures", "fig_lambda_latency.png"))
-        caption_after(pic6, fig2, "Fig. 6.", "End-to-end latency of POST /login-risk (" +
-                      ("Lambda and S3" if s3_mode else "API Gateway, Lambda and DynamoDB") + ") versus the number of concurrent clients (p50 and p95, ms).")
+    s0, s1 = G["scaling"][0], G["scaling"][-1]
+    last = lv[-1]
+    p = set_text(P_("[Report cloud-specific measurements"), (
+        f"*Batch.* The worker downloaded the public file, checked it, counted it twice and cut the sample in {F['seconds'] / 60:.0f} minutes. The public experiment "
+        f"then took {R['pub_log']['total_seconds']:.0f} s and the generated one, with five seeds, {R['gen_log']['total_seconds']:.0f} s. Scoring one login takes "
+        f"{V['engine']['mean_score_latency_us']:.0f} µs, against {V['engine']['mean_baseline_latency_us']:.0f} µs for the rules. Fig. 5 shows that time grows about linearly: "
+        f"{s0['events']:,} logins took {s0['seconds']:.1f} s and {s1['events']:,} took {s1['seconds']:.1f} s."))
+    pic = picture_par(p, os.path.join(figs, "fig_scaling.png"), 3.1)
+    cap = caption_after(pic, fig2, "Fig. 5.", "Batch time on the EC2 worker for growing numbers of logins (labels: logins per second).")
+    p = para_after(cap, (
+        f"*Live service.* We sent {sum(r['requests'] for r in lv):,} test logins from outside AWS, with {sum(r['errors'] for r in lv) or 'no'} errors. The median answer took "
+        f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 6); about {last['lambda_server_p50_ms']:.0f} ms of that is "
+        "spent in the server, the rest is mostly the internet path."), like=body_like)
+    pic = picture_par(p, os.path.join(figs, "fig_api_latency.png"), 3.1)
+    cap = caption_after(pic, fig2, "Fig. 6.", "Response time of the live service for 1 to 20 clients at the same time (median and 95th percentile).")
+    p = para_after(cap, (
+        f"*Scaling.* We then sent logins without pause for {sc['minutes']:.0f} minutes with {sc['clients']} clients, about {sc['total']['ok'] / sc['minutes'] / 1000:.1f} thousand per minute. The Auto Scaling "
+        f"group started with two servers, reacted to the alarm on requests per server, and had four in service after {up / 60:.1f} minutes "
+        f"(Fig. 7). All {sc['total']['ok']:,} logins were answered, with {sc['total']['errors'] or 'no'} errors. After the load stopped the group returned to two "
+        "servers by itself. The delay comes from the alarm, which needs several minutes of high load, so a short burst must be handled by the running servers."), like=body_like)
+    pic = picture_par(p, os.path.join(figs, "fig_autoscaling.png"), 3.1)
+    cap = caption_after(pic, fig2, "Fig. 7.", "Auto Scaling test: logins per minute (top) and number of web servers (bottom).")
+    para_after(cap, (
+        "*Monitoring.* The dashboard shows decisions, servers, requests, response time and CPU. During the test the alarm for "
+        "many blocked logins (10 or more per minute) went off and returned to normal afterwards, as intended."), like=body_like)
 
     # ---- C. Discussion ----
-    fcc = m["false_challenge_causes"]
-    disc = (
-        "The proposed model is better at catching takeovers because it weighs evidence instead of applying hard "
-        "rules. A stolen password used from a new network with the victim's usual browser can pass the baseline, "
-        "because nothing is \"new\" at country or device level, but the model sees an unusual IP address and ASN "
-        "together with an unusual hour or a long-dormant account. The learned weights confirm this: the IP and "
-        f"ASN terms ({w['ip']:.2f}, {w['asn']:.2f}) and the browser term ({w['browser']:.2f}) dominate"
-        + (". The country weight is zero once IP and ASN are known, because a new country almost always comes "
-           "with a new network. " if w["country"] == 0 else f", while country adds {w['country']:.2f}. ")
-        +
-        f"The two methods challenge different legitimate users: {fcc['baseline']['count'] - fcc['baseline']['new_country']} "
-        f"of the baseline's {fcc['baseline']['count']} false challenges are caused by a new device in a known "
-        f"country, while the proposed model's {fcc['proposed']['count']} are spread over network changes and travel "
-        f"({fcc['proposed']['new_country']} from a new country); asking a user on an unknown network for MFA is the "
-        "behaviour zero trust intends, whereas re-challenging a known user after a phone upgrade is not. "
-        f"Targeted local attacks remain the hardest case ({pct(at['targeted']['proposed'], 0)}% vs. "
-        f"{pct(at['targeted']['baseline'], 0)}% detected, n = {at['targeted']['n']}): an attacker who copies the "
-        "victim's country, ISP type and device leaves little behavioural signal. "
-        "The main trade-off is the step-up threshold. A security-first setting matches the baseline's friction and "
-        "detects more, while a usability-first setting removes most false challenges but misses about "
-        f"{pct(1 - LF['detection_rate'], 0)}% of takeovers. The baseline cannot offer this choice, and it cannot block. ")
-    if agg:
-        disc += (f"Across {len(seeds['seeds'])} data seeds the advantage holds: detection "
-                 f"{pct(agg['proposed_detection']['mean'])} ± {pct(agg['proposed_detection']['std'])}% vs. "
-                 f"{pct(agg['baseline_detection']['mean'])} ± {pct(agg['baseline_detection']['std'])}%, account "
-                 f"detection {pct(agg['proposed_account_detection']['mean'])}% vs. "
-                 f"{pct(agg['baseline_account_detection']['mean'])}%, at false-challenge rates of "
-                 f"{pct(agg['proposed_fcr']['mean'], 2)}% vs. {pct(agg['baseline_fcr']['mean'], 2)}%. ")
-    disc += (f"At exactly the baseline's detection level the proposed model's false-challenge rate on this test "
-             f"split was {pct(ISO['false_challenge_rate'], 2)}% vs. {pct(B['false_challenge_rate'], 2)}%, so in "
-             "this preliminary evaluation the gain is in detection and flexibility rather than in fewer challenges "
-             "at equal detection. The cloud cost per decision is negligible; latency is dominated by "
-             "network and storage access rather than by the model.")
-    set_text(P_("[Interpret the results"), disc)
+    kn, fl = U["known_user"], U["first_login"]
+    p = set_text(P_("[Interpret the results"), (
+        "*Why the two datasets differ.* Behaviour analytics needs behaviour to learn from, but history is not the only reason. In the generated data a user has on average "
+        f"{GD['rows'] / GD['users']:.0f} logins, so an unusual network stands out. In the public data half of the users have at most two successful logins in "
+        f"a year. {100 * fl['baseline']['legit'] / n_v['legit']:.0f}% of the legitimate test logins are the first one of their account in the data, and both methods challenge all of them. "
+        f"Even for users with a history the methods stay close ({kn['proposed']['caught']} against {kn['baseline']['caught']} of {kn['baseline']['takeovers']} takeovers, "
+        f"{pct(kn['proposed']['fcr'], 0)}% against {pct(kn['baseline']['fcr'], 0)}% false challenges)."))
+    p = para_after(p, (
+        f"*What the model uses.* On both datasets the IP address (weight {vw['ip']:.2f} public, {gw['ip']:.2f} generated) and the network "
+        f"({vw['asn']:.2f}, {gw['asn']:.2f}) matter most. Browser and OS help only on the generated data; on the public data their weights are "
+        "zero. This suggests that our generator makes attackers' devices easier to recognise than they are in practice, so the public result should "
+        "be trusted more."))
+    p = para_after(p, (
+        f"*What the score adds.* A rule has one fixed working point; a score can be moved. Read from the test curve in Fig. 3, the model would catch about "
+        f"{100 * near:.0f}% of the public takeovers while challenging only about 6% of legitimate logins. We did not choose this point in advance, so it is a hint for "
+        "future work and not a result. The score also adds a block tier and shows its reasons."))
+    para_after(p, (
+        f"*Trade-offs.* Across {len(seeds['seeds'])} generated datasets the model caught {pct(agg['proposed_detection']['mean'])} ± {pct(agg['proposed_detection']['std'])}% against "
+        f"{pct(agg['baseline_detection']['mean'])} ± {pct(agg['baseline_detection']['std'])}%, and in one of them the baseline was better. The model usually costs a few more false challenges. "
+        "Its computing cost is negligible in both cases; the network parts of the architecture cost far more than the scoring."))
 
     # ---- VIII. Limitations ----
     set_text(P_("[State the current limitations"), (
-        "The results are preliminary. (i) The data is synthetic. Although its schema and benign anomalies follow "
-        "published measurements, real attackers and users may behave differently, so the final phase will "
-        "evaluate on the public RBA dataset [7], which the preprocessing already supports. (ii) The test period "
-        f"contains only {n_test_ato} takeover logins and {at['targeted']['n']} targeted ones, so per-attack rates "
-        "have wide confidence intervals. (iii) The offline replay assumes that a legitimate user always passes "
-        "MFA and an attacker never does. (iv) Population statistics in Lambda are a batch snapshot and are not "
-        "updated online. (v) The API has no authorizer and is not yet integrated with an identity provider. " +
-        ("" if personal else "(vi) AWS Academy limits session length, IAM and services, which shaped the design. ") +
-        "Future work: evaluation on "
-        "real data, integration as an Amazon Cognito custom-authentication challenge, streaming ingestion with "
-        "Amazon Kinesis, scheduled retraining, per-user adaptive thresholds and device-binding signals."))
-    # ---- IX. Conclusion ----
+        "(i) Neither dataset is a raw log of real logins: the public one is synthesized from real logins by its authors, the other is "
+        f"ours. (ii) The public test period has only {n_v['ato']} takeovers, so the intervals are wide. (iii) We use a sample of users, so signals that "
+        "count accounts per IP are weaker than in the full data. (iv) The live demo uses the model and made-up users of the generated data. (v) We "
+        "assume that an honest user always passes MFA and an attacker never does. (vi) The service uses HTTP, has no caller "
+        "authentication, and has one NAT gateway, so one zone failure would cut outgoing internet access. (vii) The account type does not allow console "
+        "sign-in for the member users. Future work: choose a lower challenge budget in advance and test it on new data, treat first logins "
+        "separately, add HTTPS with a domain, and connect the service to an identity provider."))
     set_text(P_("[Summarise the problem"), (
-        "We built and deployed on AWS a risk-adaptive authentication service for zero-trust access that scores "
-        "every login from behaviour and context and asks for MFA only when risk is high. Batch processing runs on "
-        "EC2 with data in S3, and real-time decisions are served by " +
-        ("Lambda with state in S3" if s3_mode else "API Gateway, Lambda and DynamoDB") + " with the "
-        "same scoring code. Against a static-rule baseline the monotone learned model detected "
-        f"{pct(P['detection_rate'])}% instead of {pct(B['detection_rate'])}% of takeover logins at a similar "
-        f"challenge rate, blocked {pct(blk['block_rate_ato'], 0)}% of takeovers outright, and in its "
-        f"low-friction mode reduced false challenges by {pct(fc_red_lf, 0)}%."))
+        "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context and asks for MFA only when "
+        "needed. It runs in its own network across two Availability Zones, is created from one template, and "
+        f"scaled from two to four servers while answering {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. On generated data with long user histories it caught "
+        f"{pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for static rules, with slightly more false challenges. On public data, where most users "
+        f"log in only a few times, the methods are tied ({vp['TP']} against {vb['TP']} of {n_v['ato']}). Simple rules are therefore a strong "
+        "reference. What the score adds is a challenge level that can be tuned, a block tier and a reason for each decision."))
 
-    # ---- team / table numbering ----
-    team_label = [p_ for p_ in doc.paragraphs if p_.text.strip() == "TABLE IV"][-1]
-    set_text(team_label, "TABLE V")
-    fill_table(T[6], [[st["name"], st["id"], st["role"]] for st in team])
+    # ---- team ----
+    set_text([x for x in doc.paragraphs if x.text.strip() == "TABLE IV"][-1], "TABLE V")
+    fill_table(T[6], [[st["name"], st["id"], st["role"]] for st in team], header=["Member", "ID", "Main Responsibilities"])
+    set_table_width(T[6], 3.4, [1, 0.6, 1.9])
 
     # ---- references ----
     refs = [
-        "D. Freeman, S. Jain, M. Dürmuth, B. Biggio, and G. Giacinto, “Who are you? A statistical approach to "
-        "measuring user authenticity,” in *Proc. Network and Distributed System Security Symp. (NDSS)*, San "
-        "Diego, CA, USA, 2016.",
-        "S. Wiefling, L. Lo Iacono, and M. Dürmuth, “Is this really you? An empirical study on risk-based "
-        "authentication applied in the wild,” in *Proc. IFIP Int. Conf. ICT Systems Security and Privacy "
-        "Protection (SEC)*, Lisbon, Portugal, 2019, pp. 134–148.",
-        "S. Wiefling, P. R. Jørgensen, S. Thunem, and L. Lo Iacono, “Pump up password security! Evaluating and "
-        "enhancing risk-based authentication on a real-world large-scale online service,” *ACM Trans. Privacy "
-        "and Security*, vol. 26, no. 1, 2023.",
-        "S. Rose, O. Borchert, S. Mitchell, and S. Connelly, “Zero trust architecture,” NIST, Gaithersburg, "
-        "MD, USA, Special Publication 800-207, Aug. 2020.",
-        "R. Ward and B. Beyer, “BeyondCorp: A new approach to enterprise security,” *;login:*, vol. 39, "
-        "no. 6, pp. 6–11, Dec. 2014.",
-        "Amazon Web Services, “Advanced security with threat protection (adaptive authentication),” "
-        "*Amazon Cognito Developer Guide*, 2026. [Online]. Available: https://docs.aws.amazon.com/cognito/. "
-        "Accessed: Dec. 11, 2026.",
-        "S. Wiefling, P. R. Jørgensen, S. Thunem, and L. Lo Iacono, *Login Data Set for Risk-Based Authentication*, "
-        "Kaggle, 2022. [Online]. Available: https://www.kaggle.com/datasets/dasgroup/rba-dataset",
-        "Amazon Web Services, “What is AWS Lambda?” *AWS Lambda Developer Guide*, 2026. [Online]. "
-        "Available: https://docs.aws.amazon.com/lambda/. Accessed: Dec. 11, 2026.",
+        "D. Freeman, S. Jain, M. Dürmuth, B. Biggio, and G. Giacinto, “Who are you? A statistical approach to measuring user "
+        "authenticity,” in *Proc. Network and Distributed System Security Symp. (NDSS)*, San Diego, CA, USA, 2016.",
+        "S. Wiefling, L. Lo Iacono, and M. Dürmuth, “Is this really you? An empirical study on risk-based authentication applied in "
+        "the wild,” in *Proc. IFIP Int. Conf. ICT Systems Security and Privacy Protection (SEC)*, Lisbon, Portugal, 2019, pp. 134–148.",
+        "S. Wiefling, P. R. Jørgensen, S. Thunem, and L. Lo Iacono, “Pump up password security! Evaluating and enhancing risk-based "
+        "authentication on a real-world large-scale online service,” *ACM Trans. Privacy and Security*, vol. 26, no. 1, 2023.",
+        "S. Rose, O. Borchert, S. Mitchell, and S. Connelly, “Zero trust architecture,” NIST, Gaithersburg, MD, USA, Special "
+        "Publication 800-207, Aug. 2020.",
+        "R. Ward and B. Beyer, “BeyondCorp: A new approach to enterprise security,” *;login:*, vol. 39, no. 6, pp. 6–11, Dec. 2014.",
+        "Amazon Web Services, “Advanced security with threat protection (adaptive authentication),” *Amazon Cognito Developer Guide*, "
+        "2026. [Online]. Available: https://docs.aws.amazon.com/cognito/. Accessed: Dec. 11, 2026.",
+        "S. Wiefling, P. R. Jørgensen, S. Thunem, and L. Lo Iacono, *Login Data Set for Risk-Based Authentication*, Zenodo, 2022, "
+        "doi: 10.5281/zenodo.6782156.",
+        "J.-P. Makowski and D. Pöhn, “Evaluation of real-world risk-based authentication at online services revisited: Complexity "
+        "wins,” in *Proc. Int. Conf. Availability, Reliability and Security (ARES)*, 2023, doi: 10.1145/3600160.3605024.",
+        "V. Unsel, S. Wiefling, N. Gruschka, and L. Lo Iacono, “Risk-based authentication for OpenStack: A fully functional "
+        "implementation and guiding example,” in *Proc. ACM Conf. Data and Application Security and Privacy (CODASPY)*, Charlotte, NC, "
+        "USA, 2023, pp. 237–243, doi: 10.1145/3577923.3583634.",
+        "K. Sasikumar and S. Nagarajan, “A hybrid machine learning and explainable AI framework for optimizing risk-based "
+        "authentication,” *PLOS ONE*, vol. 21, no. 5, 2026.",
+        "Z. Ombiro, “Friction control for risk-based authentication: The price of the guarantee in poisoned events,” "
+        "arXiv:2612.09077, Dec. 2026 (preprint).",
     ]
-    ref_pars = [p_ for p_ in doc.paragraphs if re.match(r"^\[\d\]\t", p_.text)]
-    last = ref_pars[-1]
+    ref_pars = [x for x in doc.paragraphs if re.match(r"^\[\d\]\t", x.text)]
+    last_ref = ref_pars[-1]
     for i, ref in enumerate(refs):
         if i < len(ref_pars):
-            p_ = ref_pars[i]
+            x = ref_pars[i]
         else:
-            p_ = para_after(last, like=ref_pars[0])
-            last = p_
-        clear_runs(p_)
-        p_.add_run(f"[{i + 1}]\t")
-        add_runs(p_, ref)
-        for r in p_.runs:
+            x = last_ref = para_after(last_ref, like=ref_pars[0])
+        clear_runs(x)
+        x.add_run(f"[{i + 1}]\t")
+        add_runs(x, ref)
+        for r in x.runs:
             r.font.color.rgb = None
 
-    # ---- appendix (items stay unticked: attach the evidence, then tick) ----
+    # ---- appendix ----
+    ev = os.path.join(ROOT, "docs", "evidence")
+    shots = [(n, c) for n, c in EVIDENCE if os.path.exists(os.path.join(ev, n))]
     app = {
-        "Link to code": f"Code repository with README explaining how to run the project: {REPO_URL}",
-        "Cloud storage path": f"Dataset paths: s3://{bucket}/raw/logins.csv.gz and s3://{bucket}/processed/events.csv.gz",
-        "Screenshots of the cloud console": "Screenshots below: EC2 instance (rba-experiment-runner), S3 bucket, live demo decision",
-        "Execution logs": "Execution logs: results/ec2_job.log and results/pipeline_log.json in the repository "
-                          "(copied from S3)",
-        "Configuration details": f"Configuration: {region}, {itype}, Lambda Python 3.12 / 512 MB, seed 42, "
-                                 f"Python {env['python']}, numpy {lib['numpy']}, pandas {lib['pandas']}, "
-                                 f"scikit-learn {lib['scikit-learn']}",
-        "Billing or usage": "Usage and cost: the AWS Academy Sandbox showed no budget or billing figures, so there is no billing "
-                            "screenshot; Section IV-D estimates the cost from measured usage and list prices",
+        "Link to code": f"Code repository with README: {REPO_URL}",
+        "Cloud storage path": f"s3://{bucket}/raw/ (rba-dataset.zip, rba-sample.csv.gz, logins.csv.gz) and /processed/",
+        "Screenshots of the cloud console": "Screenshots of the AWS console: figures below",
+        "Execution logs": "Execution logs: results/ec2_job.log and results/real_data/ec2_job.log, copied from S3",
+        "Configuration details": f"Configuration: {region}, {itype} and t3.micro, AMI {cloud['image_id']}, seed 42, Python {env['python']}, "
+                                 f"numpy {lib['numpy']}, pandas {lib['pandas']}, scikit-learn {lib['scikit-learn']}",
+        "Billing or usage": "Billing or usage screenshot",
     }
-    set_text(next(p for p in doc.paragraphs if p.text.startswith("Tick each item")),
-             "Evidence for the cloud run of 16 December 2026:")
-    for key, txt in app.items():
-        p_ = next(p for p in doc.paragraphs if key in p.text)
-        set_text(p_, txt, keep=1)
-        if key != "Billing or usage":  # no billing screenshot exists, so it stays unticked
-            p_.runs[0].text = p_.runs[0].text.replace("\u2610", "\u2611")
-    like = next(p for p in doc.paragraphs if p.text.startswith("Fig. 2"))
-    for n, (name, cap) in enumerate((
-            ("ec2_running.png", "EC2 console during the run: rba-experiment-runner (t3.medium). The other two instances belong to the lab."),
-            ("s3_bucket.png", "S3 console: the project bucket, created on 16 December 2026."),
-            ("demo_block.png", "Live demo: the Lambda API blocks an account takeover.")), 1):
-        pic = picture_par(p_, os.path.join(ROOT, "docs", "evidence", name))
-        p_ = caption_after(pic, like, f"Fig. A{n}.", cap)
+    set_text(next(x for x in doc.paragraphs if x.text.startswith("Tick each item")), "Evidence for the cloud runs of 17 December 2026:")
+    have_bill = any(n == "billing.png" for n, _ in shots)
+    for key, text in app.items():
+        x = next(y for y in doc.paragraphs if key in y.text)
+        if key == "Billing or usage" and not have_bill:
+            text += ": not attached yet; Section IV-D gives an estimate from measured use and list prices"
+        set_text(x, text, keep=1)
+        if key != "Billing or usage" or have_bill:
+            x.runs[0].text = x.runs[0].text.replace("☐", "☑")
+    for n, (name, text) in enumerate(shots, 1):
+        pic = picture_par(x, os.path.join(ev, name))
+        x = caption_after(pic, fig2, f"Fig. A{n}.", text)
 
-    # ---- any guidance styling left in edited runs: make plain ----
-    for p_ in doc.paragraphs:
-        for r in p_.runs:
+    for x in doc.paragraphs:  # captions keep the template's 8 pt
+        if re.match(r"^Fig\. A?\d+\. ", x.text) and not x.text.startswith("Fig. 4 "):
+            for q in x.runs:
+                q.font.size = Pt(8)
+    for x in doc.paragraphs:  # guidance styling left in edited runs: make plain
+        for r in x.runs:
             if r.font.color is not None and r.font.color.type is not None and str(r.font.color.rgb) == "1F4E79" \
                     and not r.text.startswith("["):
                 r.font.color.rgb = None
                 r.italic = None
-
     doc.save(out_path)
-    return out_path, on_aws
+    return out_path
+
+
+# screenshots in docs/evidence/, shown in the appendix when the file exists
+EVIDENCE = [
+    ("ec2_instances.png", "EC2 console: four web servers (t3.micro) in two zones after scaling, and the finished batch worker (m7i-flex.large)."),
+    ("autoscaling_activity.png", "Auto Scaling group rba-web: the request alarm changed the number of servers from 2 to 4."),
+    ("load_balancer.png", "Application Load Balancer and its healthy targets."),
+    ("vpc_map.png", "VPC resource map: two public and two private subnets."),
+    ("s3_bucket.png", "S3 bucket of the project."),
+    ("iam_users.png", "IAM users, one per team member."),
+    ("dashboard_top.png", "CloudWatch dashboard during the scaling test: decisions, servers, requests and response time."),
+    ("dashboard_bottom.png", "CloudWatch dashboard: CPU and the latest decisions from the application log."),
+    ("alarm_history.png", "CloudWatch alarm \"many blocked logins\": it went off during the test and recovered."),
+    ("cloudformation.png", "CloudFormation stack rba."),
+    ("demo_block.png", "Live demo on EC2 behind the load balancer: an account takeover is blocked."),
+    ("billing.png", "Usage and cost in the AWS console."),
+]
 
 
 def main():
@@ -817,8 +737,7 @@ def main():
     ap.add_argument("--results", default=os.path.join(ROOT, "results"))
     ap.add_argument("--out", default=os.path.join(ROOT, "report", "CS489_Phase2_Report.docx"))
     a = ap.parse_args()
-    path, on_aws = build(a.results, a.out)
-    print("wrote", path, "(AWS results)" if on_aws else "(LOCAL DRY-RUN results - rebuild after the EC2 run)")
+    print("wrote", build(a.results, a.out))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ BASE, PROP = ORANGE, BLUE
 plt.rcParams.update({
     "font.size": 7.5, "font.family": "DejaVu Sans", "axes.edgecolor": "#bbbbbb",
     "axes.labelcolor": TEXT, "xtick.color": TEXT, "ytick.color": TEXT,
-    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.axisbelow": True,
     "grid.color": "#e6e6e6", "grid.linewidth": 0.6, "legend.frameon": False,
     "savefig.dpi": 300, "savefig.bbox": "tight",
 })
@@ -46,8 +46,9 @@ def roc(m, out):
     p = m["main"]["Proposed (learned risk model)"]
     ax.scatter([100 * p["false_challenge_rate"]], [100 * p["detection_rate"]], s=36, color=PROP,
                marker="D", zorder=6, edgecolor="white", linewidth=1.2, label="Proposed operating point")
-    ax.set_xlim(0, 3)
-    ax.set_ylim(40, 101)
+    low_fcr = max(b["false_challenge_rate"], p["false_challenge_rate"]) < 0.03
+    ax.set_xlim(0, 3 if low_fcr else 100)  # zoom in when both methods challenge few users
+    ax.set_ylim(40 if low_fcr else 0, 101)
     ax.set_xlabel("False-challenge rate on legitimate logins (%)")
     ax.set_ylabel("Account-takeover detection rate (%)")
     ax.legend(loc="lower right", fontsize=6.2)
@@ -113,7 +114,7 @@ def scaling(m, out):
     plt.close(fig)
 
 
-def lambda_latency(lat, out):
+def api_latency(lat, out):
     rows = lat["levels"]
     fig, ax = plt.subplots(figsize=(3.4, 1.9))
     c = [r["concurrency"] for r in rows]
@@ -124,7 +125,58 @@ def lambda_latency(lat, out):
     ax.set_xticks(c)
     ax.set_ylim(0, max(r["p95_ms"] for r in rows) * 1.25)
     ax.legend(loc="upper left", ncol=2)
-    fig.savefig(os.path.join(out, "fig_lambda_latency.png"))
+    fig.savefig(os.path.join(out, "fig_api_latency.png"))
+    plt.close(fig)
+
+
+def two_datasets(public, generated, out):
+    """Detection and false challenges of both methods on both datasets."""
+    names = ["Baseline (static rules)", "Proposed (learned risk model)"]
+    fig, axes = plt.subplots(2, 2, figsize=(3.4, 3.3))
+    for row, (m, title) in zip(axes, ((public, "Public data"), (generated, "Generated data"))):
+        n = m["test_counts"]["ato"]
+        for ax, key, label in ((row[0], "detection_rate", "takeovers caught (%)"),
+                               (row[1], "false_challenge_rate", "false challenges (%)")):
+            vals = [100 * m["main"][x][key] for x in names]
+            bars = ax.bar(range(2), vals, color=[BASE, PROP], width=0.6, edgecolor="white", linewidth=1)
+            if key == "detection_rate":  # 95 % Wilson intervals
+                from rba.experiments import wilson
+                ci = [[100 * v for v in wilson(m["main"][x]["TP"], n)] for x in names]
+                ax.errorbar(range(2), vals, yerr=[[v - c[0] for v, c in zip(vals, ci)], [c[1] - v for v, c in zip(vals, ci)]],
+                            fmt="none", ecolor="#555555", elinewidth=0.9, capsize=3)
+                for i, v in enumerate(vals):
+                    ax.text(i, v / 2, f"{v:.1f}", ha="center", color="white", fontsize=7, fontweight="bold")
+                ax.set_ylim(0, 108)
+            else:
+                _bar_labels(ax, bars, "{:.1f}" if max(vals) > 3 else "{:.2f}")
+                ax.set_ylim(0, max(vals) * 1.25)
+            ax.set_xticks(range(2))
+            ax.set_xticklabels(["Baseline", "Proposed"], fontsize=6.5)
+            ax.set_title(f"{title}:\n{label}", fontsize=6.8, color=TEXT)
+            ax.grid(axis="x", visible=False)
+    fig.tight_layout(w_pad=1.2, h_pad=1.0)
+    fig.savefig(os.path.join(out, "fig_two_datasets.png"))
+    plt.close(fig)
+
+
+def autoscaling(d, out):
+    """Load and number of web servers during infra/scale_test.py."""
+    t = d["timeline"]
+    mins = [r["second"] / 60 for r in t]
+    rate = [60 * (b["requests"] - a["requests"]) / max(b["second"] - a["second"], 1) for a, b in zip(t, t[1:])]
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(3.4, 2.5), sharex=True)
+    a1.plot(mins[1:], rate, color=PROP, lw=1.6)
+    a1.set_ylabel("Logins / min")
+    a1.set_ylim(0, max(rate) * 1.2)
+    a2.step(mins, [r["desired"] for r in t], where="post", color=BASE, lw=1.4, ls="--", label="requested")
+    a2.step(mins, [r["in_service"] for r in t], where="post", color=AQUA, lw=1.6, label="in service")
+    a2.set_ylabel("Web servers")
+    a2.set_ylim(0, 5)
+    a2.set_yticks(range(5))
+    a2.set_xlabel("Minutes since the load started")
+    a2.legend(loc="lower right", ncol=2)
+    fig.tight_layout(h_pad=0.6)
+    fig.savefig(os.path.join(out, "fig_autoscaling.png"))
     plt.close(fig)
 
 
@@ -142,7 +194,12 @@ def main():
     scaling(m, out)
     lat_path = os.path.join(a.results, "lambda_latency.json")
     if os.path.exists(lat_path):
-        lambda_latency(json.load(open(lat_path)), out)
+        api_latency(json.load(open(lat_path)), out)
+    scale_path, real = os.path.join(a.results, "autoscaling.json"), os.path.join(a.results, "real_data", "metrics.json")
+    if os.path.exists(scale_path):
+        autoscaling(json.load(open(scale_path)), out)
+    if os.path.exists(real):
+        two_datasets(json.load(open(real)), m, out)
     print("figures ->", out)
 
 

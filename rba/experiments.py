@@ -121,6 +121,34 @@ def account_detection(test, flag):
     return round(float(per_acc.mean()), 4) if len(per_acc) else 0.0, int(len(per_acc))
 
 
+def wilson(k, n, z=1.96):
+    """95 % confidence interval of a proportion (good for small n)."""
+    if not n:
+        return [None, None]
+    p, d = k / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return [round(float(mid - half), 4), round(float(mid + half), 4)]
+
+
+def uncertainty(test, proposed_flag):
+    """How sure are we? Intervals, paired exact test, and takeovers with / without history."""
+    from scipy.stats import binomtest
+    ato = (test.is_ato == 1).values
+    b, p = test.baseline_flag.values.astype(bool), np.asarray(proposed_flag).astype(bool)
+    only_b, only_p = int((ato & b & ~p).sum()), int((ato & p & ~b).sum())
+    out = {"takeovers_only_baseline_caught": only_b, "takeovers_only_proposed_caught": only_p,
+           "mcnemar_exact_p": round(float(binomtest(only_p, only_b + only_p).pvalue), 4) if only_b + only_p else 1.0}
+    known = test.history.values > 0
+    for name, m in (("all", np.ones(len(test), bool)), ("known_user", known), ("first_login", ~known)):
+        g = {}
+        for who, f in (("baseline", b), ("proposed", p)):
+            k, n, fp, legit = int((m & ato & f).sum()), int((m & ato).sum()), int((m & ~ato & f).sum()), int((m & ~ato).sum())
+            g[who] = {"caught": k, "takeovers": n, "detection": round(k / max(n, 1), 4), "detection_ci95": wilson(k, n),
+                      "false_challenges": fp, "legit": legit, "fcr": round(fp / max(legit, 1), 4)}
+        out[name] = g
+    return out
+
+
 def evaluate(res, latency_us):
     val = res[res.split == "val"]
     test = res[res.split == "test"]
@@ -189,6 +217,7 @@ def evaluate(res, latency_us):
             "proposed_low_friction": round(float((s_test[m] >= t_f1).mean()), 4),
         }
     t_step = t_iso_fcr
+    out["uncertainty"] = uncertainty(test, s_test >= t_iso_fcr)
 
     # ---- why legit users get challenged ----
     legit = test[test.is_ato == 0]

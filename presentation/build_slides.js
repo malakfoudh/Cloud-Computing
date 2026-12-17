@@ -8,11 +8,13 @@ const team = j("team.json");
 const who = (i) => team[i - 1].name;
 // "STUDENT 3 and 4" in the notes becomes the first names
 const named = (t) => t.replace(/STUDENT (\d)(?: and (\d))?/g, (_, a, b) => [a, b].filter(Boolean).map((i) => who(i).toUpperCase()).join(" and "));
-const lat = j("results/lambda_latency.json").levels, log = j("results/pipeline_log.json");
+const lat = j("results/lambda_latency.json").levels, scale = j("results/autoscaling.json"), sig = j("results/significance.json").all_seeds;
+const pub = j("results/real_data/metrics.json"), pds = j("results/real_data/dataset_summary.json"), file = j("results/real_data/real_data_summary.json").full;
 const B = m.main["Baseline (static rules)"], P = m.main["Proposed (learned risk model)"], L = m.main["Proposed, low-friction (max-F1)"];
+const VB = pub.main["Baseline (static rules)"], VP = pub.main["Proposed (learned risk model)"], nPub = pub.test_counts.ato, nGen = m.test_counts.ato;
 const at = m.by_attack, blk = m.ablation["Proposed (learned risk model)"];
 const cloud = m.environment.cloud;
-if (cloud.platform !== "AWS EC2") throw new Error("results/ is not from the AWS run");
+if (cloud.platform !== "AWS EC2" || pub.environment.cloud.platform !== "AWS EC2") throw new Error("results/ is not from the AWS run");
 const pc = (x, d = 1) => (100 * x).toFixed(d) + "%";
 const r1 = (x, d = 1) => +(100 * x).toFixed(d);
 const n = (x) => x.toLocaleString("en-US");
@@ -87,70 +89,87 @@ txt(s, "Logistic regression learns how much each clue counts and gives one score
 
 // 5
 sec("Cloud system");
-s = add("The whole system runs on AWS", "STUDENT 2. Top half: S3 stores the data. An EC2 computer makes the dataset, trains the model, runs the experiments, saves the results and turns itself off. Bottom half: the live system. The demo page sends a login to our Lambda function over HTTPS. Lambda reads the user's habits from S3, calculates the risk and answers. Every decision is logged in CloudWatch. Our lab account cannot create DynamoDB tables, so we keep the live data in S3. Our code supports both.");
-s.addImage({ path: path.join(ROOT, "docs/architecture.png"), x: 0.5, y: 1.5, w: 7.45, h: 5.3, altText: "Architecture diagram: S3 and EC2 for batch work; Function URL, Lambda, S3 state and CloudWatch for live decisions" });
-[["S3", "Stores data, model, results and user habits"], ["EC2", `${cloud.instance_type}: builds the data, trains and tests`], ["Lambda", "Answers each login in real time"], ["CloudWatch", "Keeps a log of every decision"], ["IAM", "Lab roles, so no keys in the code"]].forEach(([h, t], i) => {
-  const y = 1.7 + i * 1.0;
-  txt(s, [{ text: h, options: { bold: true, fontSize: 18, color: C.accent1, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { x: 8.4, y, w: 4.3, h: 0.8 });
+s = add("The whole system runs on AWS", "STUDENT 2. Orange numbers are a live login. The user reaches the load balancer. It sends the login to one of our web servers. The server reads the user's habits from DynamoDB, calculates the risk and answers. Blue letters are the training work. A bigger EC2 computer gets the data, trains and tests, saves everything in S3 and turns itself off. When a new model is saved, a Lambda function copies the user habits into DynamoDB. One CloudFormation file builds the system.");
+s.addImage({ path: path.join(ROOT, "docs/architecture.png"), x: 0.5, y: 1.45, w: 6.6, h: 5.65, altText: "Architecture diagram: VPC with two zones, load balancer, Auto Scaling web servers, EC2 batch worker, S3, Lambda, DynamoDB and CloudWatch" });
+[["EC2 web servers", "Two small t3.micro computers answer logins"], ["EC2 batch worker", `One ${cloud.instance_type} trains and tests, then turns off`], ["S3", "Stores data, results and the model"], ["DynamoDB and Lambda", "User habits, updated when the model changes"], ["CloudWatch", "Dashboard, logs and alarms by e-mail"]].forEach(([h, t], i) => {
+  const y = 1.6 + i * 1.05;
+  txt(s, [{ text: h, options: { bold: true, fontSize: 18, color: C.accent1, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { x: 7.6, y, w: 5.1, h: 0.85 });
 });
 
 // 6
-s = add(`We tested on ${n(ds.rows)} generated logins`, "STUDENT 1. Real login data with labelled attacks is very hard to get because it is private. So we generated realistic data. Normal users travel, buy new phones, use VPNs and mistype passwords. We added three kinds of attacks. We trained on the oldest 60 percent of the data, chose the settings on the next 20 percent, and tested on the newest 20 percent.");
-[[n(ds.users), "users in " + ds.countries + " countries"], ["120", "days of logins"], [n(ds.ato_logins), "logins by thieves"]].forEach(([a, b], i) => {
-  const x = 0.6 + i * 4.1; card(s, x, 1.75, 3.8, 1.75, C.text2);
-  txt(s, a, { x: x + 0.3, y: 1.9, w: 3.2, h: 0.9, fontSize: 48, bold: true, color: C.background1, valign: "middle" });
-  txt(s, b, { x: x + 0.3, y: 2.85, w: 3.2, h: 0.4, color: C.accent6 });
+s = add("Only the load balancer is open to the internet", "STUDENT 2. Our network has two zones, like two buildings. If one building has a problem, web servers in the other one still work. The web servers are in private subnets, so nobody on the internet can reach them directly. Each part has its own role with only the rights it needs, and there are no keys in our code. Honest limits: our account type does not allow console passwords for the three member users, and the demo uses http because we have no domain name.");
+[["Network", C.accent1, ["Own VPC in Stockholm, in 2 zones", "Web servers in private subnets", "Only port 80 of the load balancer is open", "No SSH port is open"]],
+ ["Access", C.accent2, ["3 roles, each with only the rights it needs", "No keys in the code", "One read-only user per member", "Servers use temporary credentials"]],
+ ["Data", C.accent3, ["S3 bucket is private", "Disks, S3 and tables are encrypted", "Old versions of files are kept", "Old login records delete themselves"]]].forEach(([a, c, items], i) => {
+  const x = 0.6 + i * 4.1; card(s, x, 1.75, 3.8, 4.1);
+  txt(s, a, { x: x + 0.3, y: 2.0, w: 3.2, h: 0.45, fontSize: 22, bold: true, color: c });
+  txt(s, items.map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < items.length - 1, paraSpaceAfter: 10 } })), { x: x + 0.3, y: 2.65, w: 3.25, h: 3.0 });
 });
-txt(s, "Three kinds of attack", { x: 0.6, y: 3.95, w: 8, h: 0.4, fontSize: 20, bold: true, color: C.text2 });
-[["Stuffing", "Robots try leaked passwords on many accounts"], ["Phishing", "A tricked user gives the password to a thief abroad"], ["Targeted", "A thief copies the victim's country and device"]].forEach(([h, t], i) => {
-  const x = 0.6 + i * 4.1; card(s, x, 4.5, 3.8, 1.4);
-  txt(s, [{ text: h, options: { bold: true, fontSize: 18, color: C.accent4, breakLine: true } }, { text: t, options: { fontSize: 14 } }], { x: x + 0.3, y: 4.65, w: 3.2, h: 1.1 });
-});
-txt(s, "The data is synthetic. It was created on EC2 and stored in S3. Split by time: 60% training, 20% tuning, 20% test.", { x: 0.6, y: 6.25, w: 11.4, h: 0.4, fontSize: 14, color: C.accent5 });
+txt(s, "Still missing: https, because it needs a domain name we do not own.", { x: 0.6, y: 6.2, w: 11.4, h: 0.4, color: C.accent5 });
 
 // 7
+s = add("We tested on two datasets", `STUDENT 1. The first dataset is public. Researchers made it from real logins of an online service in Norway and changed it to protect people. The full file has ${(file.logins / 1e6).toFixed(0)} million logins but only ${file.takeover_logins} are marked as thieves. We used all the users with a thief and 100 thousand random users. The second dataset we generated ourselves, because the public one has few thieves and most users log in only a few times. In both, we trained on the oldest part and tested on the newest part.`);
+[["Public data", C.accent1, pds, "Made by researchers from real logins", ["Half of the users have 2 successful logins or fewer", `Our sample of a file with ${(file.logins / 1e6).toFixed(0)} million logins`]],
+ ["Our generated data", C.accent2, ds, "Made by our program on EC2", ["Long history: 120 days for each user", "3 attacks: stuffing, phishing, targeted"]]].forEach(([a, c, d, sub, items], i) => {
+  const x = 0.6 + i * 6.2; card(s, x, 1.7, 5.9, 4.4);
+  txt(s, a, { x: x + 0.4, y: 1.95, w: 5.1, h: 0.45, fontSize: 22, bold: true, color: c }); txt(s, sub, { x: x + 0.4, y: 2.45, w: 5.1, h: 0.35, fontSize: 14, color: C.accent5 });
+  [[n(d.rows), "logins"], [n(d.users), "users"], [n(d.ato_logins), "by thieves"]].forEach(([v, l], k) => {
+    const q = x + 0.4 + [0, 2.15, 3.8][k];
+    txt(s, v, { x: q, y: 3.0, w: 2.0, h: 0.6, fontSize: 28, bold: true, color: C.text2, valign: "middle" }); txt(s, l, { x: q, y: 3.6, w: 1.6, h: 0.35, fontSize: 14 });
+  });
+  txt(s, items.map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < items.length - 1, paraSpaceAfter: 8 } })), { x: x + 0.4, y: 4.4, w: 5.1, h: 1.4 });
+});
+txt(s, "Both are stored in S3. Split by time: train on the oldest logins, test on the newest.", { x: 0.6, y: 6.4, w: 11.4, h: 0.4, fontSize: 14, color: C.accent5 });
+
+// 8
 sec("Results");
 const axis = { catAxisLabelFontFace: "+mn-lt", valAxisLabelFontFace: "+mn-lt", dataLabelFontFace: "+mn-lt", legendFontFace: "+mn-lt", titleFontFace: "+mn-lt", catAxisLabelFontSize: 14, dataLabelFontSize: 14, legendFontSize: 14, titleFontSize: 16, titleColor: C.text2,
   catAxisLabelColor: C.text1, dataLabelColor: C.text1, legendColor: C.text1, valAxisHidden: true, valAxisMinVal: 0, valGridLine: { style: "none" }, catGridLine: { style: "none" }, showLegend: true, legendPos: "b", showTitle: true, showValue: true, dataLabelPosition: "outEnd", barDir: "col", chartColors: [C.accent2, C.accent1] };
-s = add("More thieves caught, slightly more interruptions", `STUDENT 3. Left chart: out of 100 thief logins, the simple guard caught about ${Math.round(100 * B.detection_rate)} and ours about ${Math.round(100 * P.detection_rate)}. For stolen accounts we improved from ${pc(B.account_detection)} to ${pc(P.account_detection)}. Right chart: we interrupted slightly more real users, ${pc(P.false_challenge_rate, 2)} instead of ${pc(B.false_challenge_rate, 2)}. That is about 5 in every 1,000 logins. The baseline F1 is also a little higher, ${B.f1.toFixed(2)} against ${P.f1.toFixed(2)}. This is an honest trade-off.`);
-s.addChart(pres.charts.BAR, [{ name: "Simple guard", labels: ["Thief logins caught", "Stolen accounts noticed"], values: [r1(B.detection_rate), r1(B.account_detection)] }, { name: "Our guard", labels: ["Thief logins caught", "Stolen accounts noticed"], values: [r1(P.detection_rate), r1(P.account_detection)] }], { ...axis, x: 0.5, y: 1.6, w: 7.3, h: 4.2, title: "Higher is better (%)", valAxisMaxVal: 110, dataLabelFormatCode: "0.0", altText: "Detection rates, baseline against proposed" });
-s.addChart(pres.charts.BAR, [{ name: "Simple guard", labels: ["Real users interrupted"], values: [r1(B.false_challenge_rate, 2)] }, { name: "Our guard", labels: ["Real users interrupted"], values: [r1(P.false_challenge_rate, 2)] }], { ...axis, x: 8.1, y: 1.6, w: 4.7, h: 4.2, title: "Lower is better (%)", valAxisMaxVal: 0.6, dataLabelFormatCode: "0.00", altText: "False challenge rates, baseline against proposed" });
-txt(s, `Our guard also blocks ${pc(blk.block_rate_ato, 0)} of thief logins outright. The simple guard cannot block at all.`, { x: 0.6, y: 6.1, w: 12, h: 0.5, fontSize: 18, italic: true, color: C.accent1 });
-
-// 8
-s = add("Better on average, but copycats stay hard to catch", `STUDENT 3. To check it was not luck, we repeated everything on five different datasets. On average we caught ${pc(seeds.proposed_detection.mean)} against ${pc(seeds.baseline_detection.mean)}. The plus-minus shows how much results change between datasets. For targeted attacks, where the thief copies the victim's country and device, both guards catch only half. There were only ${at.targeted.n} of these in the test, so this number is uncertain.`);
-s.addChart(pres.charts.BAR, ["baseline", "proposed"].map((k, i) => ({ name: ["Simple guard", "Our guard"][i], labels: [`Phishing (${at.phishing.n})`, `Stuffing (${at.stuffing.n})`, `Targeted (${at.targeted.n})`], values: ["phishing", "stuffing", "targeted"].map((a) => r1(at[a][k])) })), { ...axis, x: 0.5, y: 1.6, w: 6.4, h: 4.9, title: "Caught by attack type (%)", valAxisMaxVal: 115, dataLabelFormatCode: "0", altText: "Detection rate by attack type" });
-const pm = (a, d = 1) => `${(100 * a.mean).toFixed(d)} ± ${(100 * a.std).toFixed(d)}`;
 const h = (t) => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.text2 } } });
-txt(s, "Average over 5 datasets (%)", { x: 7.3, y: 1.75, w: 5.4, h: 0.4, bold: true, color: C.text2 });
-s.addTable([[h(""), h("Simple"), h("Ours")],
-  ["Thief logins caught", pm(seeds.baseline_detection), pm(seeds.proposed_detection)],
-  ["Stolen accounts noticed", pm(seeds.baseline_account_detection), pm(seeds.proposed_account_detection)],
-  ["Real users interrupted", pm(seeds.baseline_fcr, 2), pm(seeds.proposed_fcr, 2)]], { x: 7.3, y: 2.3, w: 5.4, colW: [2.4, 1.5, 1.5], rowH: 0.65, fontSize: 14, color: C.text1, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent6 } });
-txt(s, "Targeted thieves copy the victim's country and device, so they leave few clues. Both guards catch only half.", { x: 7.3, y: 5.3, w: 5.4, h: 1.0 });
+const grid = { fontSize: 14, color: C.text1, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent6 } };
+s = add("Public data: a tie. Our data: a small gain", `STUDENT 3. On the public data we caught ${VP.TP} of ${nPub} thieves and the simple guard caught ${VB.TP}. One more is not a real difference, so it is a tie. Both guards disturb about 4 in 10 real logins there. One reason is that many people log in for the first time, so there is no history, and both guards must ask. On our own data we caught ${P.TP} of ${nGen} against ${B.TP}, and we disturbed slightly more real users. The baseline F1 is also a little higher there, ${B.f1.toFixed(2)} against ${P.f1.toFixed(2)}. We show both results because that is honest.`);
+s.addChart(pres.charts.BAR, [["Simple guard", VB, B], ["Our guard", VP, P]].map(([name, v, g]) => ({ name, labels: ["Public data", "Our generated data"], values: [r1(v.detection_rate), r1(g.detection_rate)] })), { ...axis, x: 0.5, y: 1.6, w: 6.6, h: 4.4, title: "Thief logins caught (%), higher is better", valAxisMaxVal: 110, dataLabelFormatCode: "0.0", altText: "Share of takeovers caught on both datasets, baseline against proposed" });
+txt(s, "Real users disturbed, lower is better", { x: 7.5, y: 1.75, w: 5.2, h: 0.4, bold: true, color: C.text2 });
+s.addTable([[h(""), h("Simple"), h("Ours")], ["Public data", pc(VB.false_challenge_rate), pc(VP.false_challenge_rate)], ["Our data", pc(B.false_challenge_rate, 2), pc(P.false_challenge_rate, 2)]], { ...grid, x: 7.5, y: 2.3, w: 5.2, colW: [2.2, 1.5, 1.5], rowH: 0.6 });
+txt(s, [`Public data: ${VP.TP} against ${VB.TP} of ${nPub} thieves. Too close to call.`, `Our data: ${P.TP} against ${B.TP} of ${nGen} thieves.`].map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < 1, paraSpaceAfter: 8 } })), { x: 7.5, y: 4.5, w: 5.2, h: 1.4 });
+txt(s, "One reason on public data: 1 in 5 real logins is a first login, so there is no history to compare.", { x: 0.6, y: 6.2, w: 11.4, h: 0.4, italic: true, color: C.accent1 });
 
 // 9
-s = add("On AWS it is fast, cheap and had no errors", `STUDENT 2. The full experiment took ${(log.total_seconds / 60).toFixed(1)} minutes on EC2 and cost less than one cent at list price. We sent ${n(lat.reduce((a, r) => a + r.requests, 0))} logins to the live system with zero errors. From Egypt to the United States and back took about 0.8 seconds. Only about 0.15 seconds of that is inside AWS; most of the rest is the internet connection.`);
-const reqs = lat.reduce((a, r) => a + r.requests, 0), errs = lat.reduce((a, r) => a + r.errors, 0);
-[[(log.total_seconds / 60).toFixed(1) + " min", "full experiment on EC2"], ["$" + (0.0416 * log.total_seconds / 3600).toFixed(3), "EC2 cost of one run (list price)"], [`${errs} of ${n(reqs)}`, "live requests failed"]].forEach(([a, b], i) => {
+s = add("Five runs favour our guard, but copycats stay hard", `STUDENT 3. This slide is only about our generated data. One run can be luck, so we made five different datasets. On average we caught ${pc(seeds.proposed_detection.mean)} against ${pc(seeds.baseline_detection.mean)}. In one of the five runs the simple guard was better. For targeted attacks, where the thief copies the victim's country and device, both guards catch only half. There were only ${at.targeted.n} of these in the test, so this number is uncertain.`);
+s.addChart(pres.charts.BAR, ["baseline", "proposed"].map((k, i) => ({ name: ["Simple guard", "Our guard"][i], labels: [`Phishing (${at.phishing.n})`, `Stuffing (${at.stuffing.n})`, `Targeted (${at.targeted.n})`], values: ["phishing", "stuffing", "targeted"].map((a) => r1(at[a][k])) })), { ...axis, x: 0.5, y: 1.6, w: 6.4, h: 4.9, title: "Our data: caught by attack type (%)", valAxisMaxVal: 115, dataLabelFormatCode: "0", altText: "Generated data: detection rate by attack type" });
+const pm = (a, d = 1) => `${(100 * a.mean).toFixed(d)} ± ${(100 * a.std).toFixed(d)}`;
+txt(s, "Our data: average of 5 runs (%)", { x: 7.3, y: 1.75, w: 5.4, h: 0.4, bold: true, color: C.text2 });
+s.addTable([[h(""), h("Simple"), h("Ours")],
+  ["Thief logins caught", pm(seeds.baseline_detection), pm(seeds.proposed_detection)],
+  ["Real users disturbed", pm(seeds.baseline_fcr, 2), pm(seeds.proposed_fcr, 2)]], { ...grid, x: 7.3, y: 2.3, w: 5.4, colW: [2.4, 1.5, 1.5], rowH: 0.65 });
+txt(s, [`Thieves only our guard caught: ${sig.only_proposed_caught}. Only the simple guard: ${sig.only_baseline_caught}.`, "Copycats use the victim's country and device, so they leave few clues."].map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < 1, paraSpaceAfter: 8 } })), { x: 7.3, y: 4.7, w: 5.4, h: 1.6 });
+
+// 10
+const tl = scale.timeline, up = tl.find((r) => r.in_service === 4).second / 60;
+const serversAt = (min) => tl.filter((r) => r.second <= min * 60 + 10).pop().in_service;
+const mins = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+s = add("Under load, AWS added two servers by itself", `STUDENT 2. We sent logins without stopping for ${scale.minutes} minutes, about ${(scale.total.ok / scale.minutes / 1000).toFixed(1)} thousand every minute. We started with two servers. After ${up.toFixed(1)} minutes four servers were working. Nobody clicked anything: Auto Scaling did it. Later it went back to two. There were zero errors. It takes about five minutes because AWS first waits to be sure that the load is really high. The system costs about 11 US cents per hour, and we delete it after the project.`);
+const load = lat.reduce((a, r) => a + r.requests, 0), bad = lat.reduce((a, r) => a + r.errors, 0);
+if (scale.total.errors || bad) throw new Error("the slide says 0 errors");
+[[n(scale.total.ok), "logins answered in 8 minutes, 0 errors"], [(lat[0].p50_ms / 1000).toFixed(2) + " s", "typical answer time, over the internet"], ["$0.11", "per hour with two web servers (estimate)"]].forEach(([a, b], i) => {
   const y = 1.75 + i * 1.65; card(s, 0.6, y, 4.6, 1.4);
   txt(s, a, { x: 0.9, y: y + 0.12, w: 4.1, h: 0.7, fontSize: 34, bold: true, color: C.accent1, valign: "middle" }); txt(s, b, { x: 0.9, y: y + 0.88, w: 4.1, h: 0.35, fontSize: 14 });
 });
-s.addChart(pres.charts.BAR, [{ name: "Inside AWS", labels: lat.map((r) => String(r.concurrency)), values: lat.map((r) => r.lambda_server_p50_ms) }, { name: "Total, measured from our laptop", labels: lat.map((r) => String(r.concurrency)), values: lat.map((r) => r.p50_ms) }], { ...axis, chartColors: [C.accent6, C.accent1], x: 5.6, y: 1.6, w: 7.2, h: 5.0, title: "Typical answer time (ms) by number of users at once", dataLabelFormatCode: "0", altText: "Median latency by number of concurrent clients" });
+s.addChart(pres.charts.BAR, [{ name: "Web servers", labels: mins.map(String), values: mins.map(serversAt) }], { ...axis, showLegend: false, chartColors: ["0F7C80"], x: 5.6, y: 1.6, w: 7.2, h: 4.9, title: "Web servers working, by minute of the test", valAxisMaxVal: 5, dataLabelFormatCode: "0", altText: "Number of web servers in service during the load test: 2, then 4" });
 
-// 10
+// 11
 sec("Demo and conclusion");
-s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. For the travelling user, click User passed MFA to show that the system learns. If the internet fails, show the saved screenshots.");
-[["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "ALLOW or STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "Strange device and network, 3 wrong passwords before", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
+s = add("Live demo: four logins, three kinds of answer", "STUDENT 1. Open the demo page. Click each scenario, then click Sign in. Read the answer and point to the red bars: they show which clues were suspicious. Also show which server answered. For the travelling user, click User passed MFA to show that the system learns. If the internet fails, show the saved screenshots.");
+[["Habitual login", "Usual device, network and place", "ALLOW", C.accent3], ["Same user, new network", "For example in a cafe", "STEP UP", C.accent2], ["Travelling user", "Known device, new country", "STEP UP", C.accent2], ["Account takeover", "Strange device and network, wrong passwords before", "BLOCK", C.accent4]].forEach(([a, b, c, k], i) => {
   const y = 1.75 + i * 1.2; card(s, 0.6, y, 12.1, 1.0); dot(s, 0.85, y + 0.2, String(i + 1), C.text2);
   txt(s, a, { x: 1.75, y, w: 3.6, h: 1.0, fontSize: 18, bold: true, color: C.text2, valign: "middle" }); txt(s, b, { x: 5.4, y, w: 4.2, h: 1.0, valign: "middle" });
   s.addText(c, { shape: S.roundRect, rectRadius: 0.1, x: 9.8, y: y + 0.2, w: 2.65, h: 0.6, fill: { color: k }, color: C.background1, bold: true, fontSize: 14, align: "center", valign: "middle", margin: 0 });
 });
 
-// 11
-s = add("What we learned, and what is still missing", "ALL STUDENTS. We built a working system on AWS. It catches more stolen accounts than simple rules and it can block. The improvement is modest and it interrupts slightly more users. Our data is synthetic, so the next step is to test on the public RBA dataset. Thank you. Any questions?");
-[["What we achieved", C.accent1, ["A working login guard, live on AWS", `${pc(P.account_detection)} of stolen accounts noticed (simple guard: ${pc(B.account_detection)})`, `${pc(blk.block_rate_ato, 0)} of thief logins blocked outright`, "Runs are repeatable with one command"]],
- ["Limits and next steps", C.accent2, ["Data is synthetic: test on the public RBA dataset next", "Slightly more real users are interrupted", "Targeted thieves are caught only half the time", "The demo API is public: add access control"]]].forEach(([a, c, items], i) => {
+// 12
+s = add("What we learned, and what is still missing", "ALL STUDENTS. We built a working system on AWS that grows by itself. On our own data our guard catches a few more thieves. On the public data it is a tie, so simple rules are a strong opponent. What our guard adds is a score we can adjust, a block answer, and a reason for every decision. Thank you. Any questions?");
+[["What we achieved", C.accent1, ["A working login guard, live on AWS", "It grew from 2 to 4 servers under load", "A small gain on our data, a tie on public data", "Our guard can block, and it shows its reasons"]],
+ ["Limits and next steps", C.accent2, [`Only ${nPub} thieves in the public test`, "The demo users are made up", "Ask fewer real users on public data", "Add https and access control"]]].forEach(([a, c, items], i) => {
   const x = 0.6 + i * 6.2; card(s, x, 1.75, 5.9, 4.6);
   txt(s, a, { x: x + 0.4, y: 2.05, w: 5.1, h: 0.45, fontSize: 22, bold: true, color: c });
   txt(s, items.map((t, k) => ({ text: t, options: { bullet: { indent: 16 }, breakLine: k < items.length - 1, paraSpaceAfter: 12 } })), { x: x + 0.4, y: 2.8, w: 5.1, h: 3.3, fontSize: 18 });

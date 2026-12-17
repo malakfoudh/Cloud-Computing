@@ -6,7 +6,7 @@ uploads results + its own log to s3://BUCKET/results/RUN_ID/ and terminates
 itself (InstanceInitiatedShutdownBehavior=terminate), so no idle cost remains.
 
 Usage:
-    python deploy/launch_ec2_job.py --wait   # t3.medium on AWS Academy, t3.large elsewhere
+    python deploy/launch_ec2_job.py --wait   # t3.medium on AWS Academy, m7i-flex.large elsewhere
     python deploy/launch_ec2_job.py --instance-type t3.xlarge --wait
 """
 import argparse
@@ -30,12 +30,22 @@ trap finish EXIT
 set -euxo pipefail
 echo "job {run_id} start $(date -u)"
 dnf install -y python3.11 python3.11-pip unzip
-mkdir -p /opt/rba && cd /opt/rba
+{logs}mkdir -p /opt/rba && cd /opt/rba
 aws s3 cp s3://{bucket}/code/rba_code.zip . && unzip -o rba_code.zip
 python3.11 -m venv venv
 venv/bin/pip install --quiet -r requirements-job.txt
-venv/bin/python -m rba.pipeline --bucket {bucket} --run-id {run_id} {extra}
+venv/bin/python -u -m {module} --bucket {bucket} --run-id {run_id} {extra}
 echo "job {run_id} done $(date -u)"
+"""
+
+
+# streams the job log to CloudWatch Logs while it runs (only with infra/template.yaml)
+CLOUDWATCH_LOGS = """dnf install -y amazon-cloudwatch-agent
+cat > /root/cwagent.json <<'CW'
+{{"logs": {{"logs_collected": {{"files": {{"collect_list": [
+  {{"file_path": "/var/log/rba-job.log", "log_group_name": "{group}", "log_stream_name": "{run_id}"}}]}}}}}}}}
+CW
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/root/cwagent.json
 """
 
 
@@ -75,7 +85,7 @@ def launch(ec2, instance_type, **kw):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--instance-type", help="default: t3.medium on AWS Academy, else t3.large")
+    ap.add_argument("--instance-type", help="default: t3.medium on AWS Academy, else m7i-flex.large")
     ap.add_argument("--instance-profile",
                     help="IAM instance profile with S3 access (default: the one chosen by aws_setup.py)")
     ap.add_argument("--run-id", default=time.strftime("run-%Y%m%d-%H%M%S"))
@@ -85,20 +95,32 @@ def main():
     ap.add_argument("--no-scaling", action="store_true")
     ap.add_argument("--ami", help="AMI id (default: latest Amazon Linux 2023 via SSM)")
     ap.add_argument("--wait", action="store_true", help="wait and download results to results/")
+    ap.add_argument("--fetch-real", action="store_true",
+                    help="download the public RBA dataset into S3 and cut a sample (rba.fetch_real)")
+    ap.add_argument("--real", action="store_true", help="run the experiments on the public RBA dataset")
     a = ap.parse_args()
 
     out = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
     sess = boto3.Session(region_name=out["region"])
     ec2, s3 = sess.client("ec2"), sess.client("s3")
     academy = out.get("account_type") == "academy"  # Sandbox limits: up to t3.medium, gp2 volumes only
-    a.instance_type = a.instance_type or ("t3.medium" if academy else "t3.large")
+    a.instance_type = a.instance_type or ("t3.medium" if academy else FREE_PLAN_TYPE)
     extra = (f"--users {a.users} --days {a.days} --seed {a.seed} --extra-seeds 1 2 3 4"
              + ("" if a.no_scaling else " --scaling"))
-    ud = USER_DATA.format(bucket=out["bucket"], run_id=a.run_id, extra=extra)
+    logs = CLOUDWATCH_LOGS.format(group=out["log_group"], run_id=a.run_id) if out.get("log_group") else ""
+    module, done_file, dest = "rba.pipeline", "pipeline_log.json", os.path.join(ROOT, "results")
+    if a.real:
+        extra, dest = "--real --scaling", os.path.join(dest, "real_data")
+    if a.fetch_real:
+        module, extra, done_file, dest = "rba.fetch_real", "", "real_data_summary.json", os.path.join(dest, "real_data")
+    ud = USER_DATA.format(bucket=out["bucket"], run_id=a.run_id, extra=extra, logs=logs, module=module)
+    network = {}
+    if out.get("subnet"):  # own VPC: private subnet, no incoming connections
+        network = {"SubnetId": out["subnet"], "SecurityGroupIds": [out["security_group"]], "KeyName": out["key_name"]}
 
     r, a.instance_type = launch(
         ec2, a.instance_type, ImageId=a.ami or latest_al2023(sess.client("ssm")),
-        MinCount=1, MaxCount=1, UserData=ud,
+        MinCount=1, MaxCount=1, UserData=ud, **network,
         IamInstanceProfile={"Name": a.instance_profile or out.get("instance_profile", "LabInstanceProfile")},
         InstanceInitiatedShutdownBehavior="terminate",
         MetadataOptions={"HttpTokens": "required", "HttpEndpoint": "enabled"},  # IMDSv2 only
@@ -115,7 +137,7 @@ def main():
     if not a.wait:
         return
 
-    key = f"results/{a.run_id}/pipeline_log.json"
+    key = f"results/{a.run_id}/{done_file}"
     t0 = time.time()
     while True:
         time.sleep(20)
@@ -133,7 +155,6 @@ def main():
             download_prefix(s3, out["bucket"], f"results/{a.run_id}", os.path.join(ROOT, "results_cloud_failed"))
             return
     time.sleep(10)  # let the last uploads (log) land
-    dest = os.path.join(ROOT, "results")
     n = download_prefix(s3, out["bucket"], f"results/{a.run_id}", dest)
     print(f"downloaded {n} files -> {dest}")
 

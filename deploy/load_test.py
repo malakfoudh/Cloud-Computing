@@ -48,6 +48,9 @@ def main():
     ap.add_argument("--processed", default=None, help="events.csv.gz (default: s3 processed)")
     a = ap.parse_args()
     out = json.load(open(os.path.join(ROOT, "deploy", "outputs.json")))
+    if out.get("account_type") == "vpc":  # built by infra/stack.py
+        os.environ.setdefault("AWS_PROFILE", "rba")
+        os.environ.setdefault("AWS_DEFAULT_REGION", out["region"])
     url = out["api_url"].rstrip("/") + "/login-risk"
     src = a.processed or f"s3://{out['bucket']}/processed/events.csv.gz"
     from rba import io_utils

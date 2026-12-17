@@ -2537,7 +2537,7 @@
       "count": 383
     }
   },
-  "scoring_latency_us": 25.92,
+  "scoring_latency_us": 16.02,
   "test_counts": {
     "legit": 78116,
     "ato": 256
@@ -2618,10 +2618,10 @@
   },
   "engine": {
     "scored_logins": 391254,
-    "mean_score_latency_us": 25.9248,
-    "mean_baseline_latency_us": 4.0893,
-    "score_time_s": 10.1432,
-    "baseline_time_s": 1.6
+    "mean_score_latency_us": 16.0167,
+    "mean_baseline_latency_us": 2.2937,
+    "score_time_s": 6.2666,
+    "baseline_time_s": 0.8974
   },
   "model_unconstrained": {
     "inputs": [
@@ -2694,12 +2694,12 @@
     "converged": true
   },
   "timing": {
-    "load_s": 2.02,
-    "stream_s": 24.35,
-    "train_s": 1.331,
+    "load_s": 1.36,
+    "stream_s": 14.16,
+    "train_s": 0.702,
     "events": 414728,
-    "events_per_s": 17032.3,
-    "total_s": 67.36
+    "events_per_s": 29297.7,
+    "total_s": 42.13
   },
   "scaling": [
     {
@@ -2707,24 +2707,24 @@
       "users": 750,
       "events": 100600,
       "scored": 94823,
-      "seconds": 5.351,
-      "events_per_s": 18801.3
+      "seconds": 3.043,
+      "events_per_s": 33057.2
     },
     {
       "fraction": 0.5,
       "users": 1500,
       "events": 203794,
       "scored": 192191,
-      "seconds": 10.079,
-      "events_per_s": 20219.4
+      "seconds": 6.738,
+      "events_per_s": 30246.1
     },
     {
       "fraction": 1.0,
       "users": 3000,
       "events": 414728,
       "scored": 391254,
-      "seconds": 20.361,
-      "events_per_s": 20368.3
+      "seconds": 13.881,
+      "events_per_s": 29877.5
     }
   ],
   "environment": {
@@ -2732,7 +2732,7 @@
     "os": "Linux-6.18.65-133.195.amzn2023.x86_64-x86_64-with-glibc2.34",
     "machine": "x86_64",
     "cpus": 2,
-    "hostname": "ip-172-31-16-120.ec2.internal",
+    "hostname": "ip-10-20-10-95.eu-north-1.compute.internal",
     "libs": {
       "numpy": "2.0.2",
       "pandas": "2.3.3",
@@ -2740,13 +2740,13 @@
     },
     "cloud": {
       "platform": "AWS EC2",
-      "instance_type": "t3.medium",
-      "region": "us-east-1",
-      "availability_zone": "us-east-1d",
-      "instance_id": "i-00755970e8b2ccfc9",
-      "image_id": "ami-0b371e9137cb26847"
+      "instance_type": "m7i-flex.large",
+      "region": "eu-north-1",
+      "availability_zone": "eu-north-1a",
+      "instance_id": "i-0cdf6b671c30d3117",
+      "image_id": "ami-0cd54d4726a4811e3"
     },
-    "mem_gb": 3.9
+    "mem_gb": 8.0
   },
   "config": {
     "block_fcr": 0.0005,

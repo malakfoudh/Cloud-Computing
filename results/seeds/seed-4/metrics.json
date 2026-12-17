@@ -2545,7 +2545,7 @@
       "count": 416
     }
   },
-  "scoring_latency_us": 22.21,
+  "scoring_latency_us": 15.72,
   "test_counts": {
     "legit": 75954,
     "ato": 199
@@ -2626,10 +2626,10 @@
   },
   "engine": {
     "scored_logins": 381674,
-    "mean_score_latency_us": 22.2057,
-    "mean_baseline_latency_us": 3.4946,
-    "score_time_s": 8.4753,
-    "baseline_time_s": 1.3338
+    "mean_score_latency_us": 15.7244,
+    "mean_baseline_latency_us": 2.2369,
+    "score_time_s": 6.0016,
+    "baseline_time_s": 0.8538
   },
   "model_unconstrained": {
     "inputs": [
@@ -2702,19 +2702,19 @@
     "converged": true
   },
   "timing": {
-    "load_s": 1.43,
-    "stream_s": 20.24,
-    "train_s": 1.159,
+    "load_s": 1.36,
+    "stream_s": 13.52,
+    "train_s": 0.72,
     "events": 404645,
-    "events_per_s": 19994.0,
-    "total_s": 26.68
+    "events_per_s": 29930.0,
+    "total_s": 18.05
   },
   "environment": {
     "python": "3.11.18",
     "os": "Linux-6.18.65-133.195.amzn2023.x86_64-x86_64-with-glibc2.34",
     "machine": "x86_64",
     "cpus": 2,
-    "hostname": "ip-172-31-16-120.ec2.internal",
+    "hostname": "ip-10-20-10-95.eu-north-1.compute.internal",
     "libs": {
       "numpy": "2.0.2",
       "pandas": "2.3.3",
@@ -2722,13 +2722,13 @@
     },
     "cloud": {
       "platform": "AWS EC2",
-      "instance_type": "t3.medium",
-      "region": "us-east-1",
-      "availability_zone": "us-east-1d",
-      "instance_id": "i-00755970e8b2ccfc9",
-      "image_id": "ami-0b371e9137cb26847"
+      "instance_type": "m7i-flex.large",
+      "region": "eu-north-1",
+      "availability_zone": "eu-north-1a",
+      "instance_id": "i-0cdf6b671c30d3117",
+      "image_id": "ami-0cd54d4726a4811e3"
     },
-    "mem_gb": 3.9
+    "mem_gb": 8.0
   },
   "config": {
     "block_fcr": 0.0005,

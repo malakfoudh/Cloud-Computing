@@ -1,0 +1,282 @@
+{
+  "clients": 10,
+  "minutes": 8.0,
+  "timeline": [
+    {
+      "second": 0,
+      "requests": 28,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 16,
+      "requests": 1362,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 31,
+      "requests": 2713,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 47,
+      "requests": 4057,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 62,
+      "requests": 5436,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 78,
+      "requests": 6745,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 94,
+      "requests": 8124,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 109,
+      "requests": 9456,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 125,
+      "requests": 10797,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 140,
+      "requests": 12153,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 156,
+      "requests": 13519,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 171,
+      "requests": 14879,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 187,
+      "requests": 16234,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 202,
+      "requests": 17630,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 218,
+      "requests": 18956,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 233,
+      "requests": 20294,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 249,
+      "requests": 21573,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 264,
+      "requests": 22885,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 280,
+      "requests": 24133,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 295,
+      "requests": 25425,
+      "errors": 0,
+      "desired": 2,
+      "in_service": 2
+    },
+    {
+      "second": 311,
+      "requests": 26742,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 2
+    },
+    {
+      "second": 326,
+      "requests": 28088,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 342,
+      "requests": 29369,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 357,
+      "requests": 30725,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 373,
+      "requests": 32063,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 388,
+      "requests": 33420,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 404,
+      "requests": 34791,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 419,
+      "requests": 36251,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 435,
+      "requests": 37710,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 450,
+      "requests": 39172,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 465,
+      "requests": 40592,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    },
+    {
+      "second": 481,
+      "requests": 41975,
+      "errors": 0,
+      "desired": 4,
+      "in_service": 4
+    }
+  ],
+  "total": {
+    "ok": 41975,
+    "errors": 0,
+    "by_server": {
+      "i-06c66c187df8574c6": 18951,
+      "i-04ff9cc81dca9c44a": 18951,
+      "i-05ea944b69f49d1d0": 2081,
+      "i-0cd55f2504721e968": 1992
+    }
+  },
+  "activities": [
+    {
+      "time": "2026-12-17T12:15:39.128000+00:00",
+      "what": "Launching a new EC2 instance: i-0cd55f2504721e968",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T12:15:38.982000+00:00",
+      "what": "Launching a new EC2 instance: i-05ea944b69f49d1d0",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T12:04:30.915000+00:00",
+      "what": "Launching a new EC2 instance: i-06c66c187df8574c6",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T12:04:29.034000+00:00",
+      "what": "Terminating EC2 instance: i-0bc120886b5683497",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T12:02:28.578000+00:00",
+      "what": "Launching a new EC2 instance: i-04ff9cc81dca9c44a",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T12:02:26.897000+00:00",
+      "what": "Terminating EC2 instance: i-08ed891e123903302",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T11:59:43.452000+00:00",
+      "what": "Launching a new EC2 instance: i-0bc120886b5683497",
+      "status": "Successful"
+    },
+    {
+      "time": "2026-12-17T11:59:43.352000+00:00",
+      "what": "Launching a new EC2 instance: i-08ed891e123903302",
+      "status": "Successful"
+    }
+  ]
+}

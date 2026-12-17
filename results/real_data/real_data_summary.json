@@ -1,0 +1,163 @@
+{
+  "source": "doi:10.5281/zenodo.6782156",
+  "file": {
+    "bytes": 1093700330,
+    "checksum": "md5:cc1b1078b3929650e6c08678caffcc57"
+  },
+  "seed": 42,
+  "random_users": 100000,
+  "full": {
+    "logins": 31269264,
+    "users": 4304857,
+    "successful": 12541442,
+    "users_with_success": 3304502,
+    "successful_logins_per_user": {
+      "0.25": 1.0,
+      "0.5": 2.0,
+      "0.75": 4.0,
+      "0.9": 8.0,
+      "0.99": 28.0
+    },
+    "from_attack_ip": 3096977,
+    "successful_from_attack_ip": 804491,
+    "takeover_logins": 141,
+    "takeover_successful": 140,
+    "takeover_users": 138,
+    "takeover_from_attack_ip": 77,
+    "takeover_with_earlier_successful_login": 87,
+    "first": "2020-02-03 12:43:30.772000",
+    "last": "2021-02-28 23:59:58.756000",
+    "by_month": {
+      "2020-02": {
+        "logins": 2004450,
+        "takeovers": 22
+      },
+      "2020-03": {
+        "logins": 2214823,
+        "takeovers": 11
+      },
+      "2020-04": {
+        "logins": 2173311,
+        "takeovers": 11
+      },
+      "2020-05": {
+        "logins": 2158083,
+        "takeovers": 15
+      },
+      "2020-06": {
+        "logins": 2185601,
+        "takeovers": 17
+      },
+      "2020-07": {
+        "logins": 2221046,
+        "takeovers": 10
+      },
+      "2020-08": {
+        "logins": 2171500,
+        "takeovers": 17
+      },
+      "2020-09": {
+        "logins": 2162510,
+        "takeovers": 16
+      },
+      "2020-10": {
+        "logins": 2313404,
+        "takeovers": 14
+      },
+      "2020-11": {
+        "logins": 3090246,
+        "takeovers": 8
+      },
+      "2020-12": {
+        "logins": 3270165,
+        "takeovers": 0
+      },
+      "2021-01": {
+        "logins": 3100885,
+        "takeovers": 0
+      },
+      "2021-02": {
+        "logins": 2203240,
+        "takeovers": 0
+      }
+    }
+  },
+  "sample": {
+    "logins": 472629,
+    "users": 100138,
+    "successful": 379524,
+    "users_with_success": 100138,
+    "successful_logins_per_user": {
+      "0.25": 1.0,
+      "0.5": 2.0,
+      "0.75": 4.0,
+      "0.9": 8.0,
+      "0.99": 27.0
+    },
+    "from_attack_ip": 35564,
+    "successful_from_attack_ip": 24997,
+    "takeover_logins": 141,
+    "takeover_successful": 140,
+    "takeover_users": 138,
+    "takeover_from_attack_ip": 77,
+    "takeover_with_earlier_successful_login": 87,
+    "first": "2020-02-03 12:44:07.893000",
+    "last": "2021-02-28 23:48:10.584000",
+    "by_month": {
+      "2020-02": {
+        "logins": 36007,
+        "takeovers": 22
+      },
+      "2020-03": {
+        "logins": 39145,
+        "takeovers": 11
+      },
+      "2020-04": {
+        "logins": 35752,
+        "takeovers": 11
+      },
+      "2020-05": {
+        "logins": 36055,
+        "takeovers": 15
+      },
+      "2020-06": {
+        "logins": 37627,
+        "takeovers": 17
+      },
+      "2020-07": {
+        "logins": 36422,
+        "takeovers": 10
+      },
+      "2020-08": {
+        "logins": 36934,
+        "takeovers": 17
+      },
+      "2020-09": {
+        "logins": 37084,
+        "takeovers": 16
+      },
+      "2020-10": {
+        "logins": 37668,
+        "takeovers": 14
+      },
+      "2020-11": {
+        "logins": 36626,
+        "takeovers": 8
+      },
+      "2020-12": {
+        "logins": 36464,
+        "takeovers": 0
+      },
+      "2021-01": {
+        "logins": 36600,
+        "takeovers": 0
+      },
+      "2021-02": {
+        "logins": 30245,
+        "takeovers": 0
+      }
+    }
+  },
+  "sample_rows": 472629,
+  "seconds": 303.5
+}

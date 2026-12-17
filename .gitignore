@@ -14,3 +14,11 @@ scored_logins.csv.gz
 screenshots/
 .claude/
 node_modules/
+# large, recreated by: python deploy/launch_ec2_job.py --real
+results/real_data/model/profiles.json
+results/real_data/model/global_stats.json
+
+# team-only study material
+team_only/
+Project_Guide_Simple.docx
+Study_Guide_Questions.docx
