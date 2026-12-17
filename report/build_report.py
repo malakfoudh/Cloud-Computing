@@ -441,7 +441,7 @@ def build(results, out_path):
         f"${PRICE['alb_hour']:.3f}, NAT gateway ${PRICE['nat_hour']:.3f}, three public addresses ${3 * PRICE['ipv4_hour']:.3f} and two t3.micro "
         f"servers ${2 * PRICE['t3.micro']:.3f} per hour, together about ${fixed + 2 * PRICE['t3.micro']:.2f} per hour or ${day:.2f} per day. Downloading the "
         f"1.1 GB dataset through the NAT gateway cost about ${1.1 * PRICE['nat_gb']:.2f}. These are estimates from measured use and {region} list prices, "
-        "before small charges for storage, requests and logs; they are not billed amounts. The account has $100 of AWS credit, a budget alert "
+        "before small charges for storage, requests and logs; they are not billed amounts. The account has $180 of AWS credit, a budget alert "
         "at $2.50 and $5, and the stack is deleted after grading with one command."))
 
     # ---- V. Methodology ----
@@ -719,16 +719,18 @@ def build(results, out_path):
 EVIDENCE = [
     ("ec2_instances.png", "EC2 console: four web servers (t3.micro) in two zones after scaling, and the finished batch worker (m7i-flex.large)."),
     ("autoscaling_activity.png", "Auto Scaling group rba-web: the request alarm changed the number of servers from 2 to 4."),
+    ("launch_template.png", "Launch template of the web servers: AMI, instance type t3.micro, key pair and security group."),
     ("load_balancer.png", "Application Load Balancer and its healthy targets."),
-    ("vpc_map.png", "VPC resource map: two public and two private subnets."),
-    ("s3_bucket.png", "S3 bucket of the project."),
+    ("vpc_map.png", "VPC resource map: two public and two private subnets in two Availability Zones, with their route tables."),
+    ("s3_bucket.png", "S3 bucket with the code, model, processed, raw, results and seeds folders."),
     ("iam_users.png", "IAM users, one per team member."),
     ("dashboard_top.png", "CloudWatch dashboard during the scaling test: decisions, servers, requests and response time."),
     ("dashboard_bottom.png", "CloudWatch dashboard: CPU and the latest decisions from the application log."),
     ("alarm_history.png", "CloudWatch alarm \"many blocked logins\": it went off during the test and recovered."),
-    ("cloudformation.png", "CloudFormation stack rba."),
+    ("cloudformation.png", "CloudFormation stack rba, deployed successfully (UPDATE_COMPLETE)."),
+    ("lambda.png", "Lambda function rba-profile-loader, started by S3 when a new model is uploaded."),
     ("demo_block.png", "Live demo on EC2 behind the load balancer: an account takeover is blocked."),
-    ("billing.png", "Usage and cost in the AWS console."),
+    ("billing.png", "AWS credits on 17 December 2026: $180 available. The used amount still shows $0 because AWS updates this page about once a day."),
 ]
 
 
