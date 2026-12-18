@@ -112,10 +112,10 @@
     ev.preventDefault();
     say("su-msg", "Creating the account…");
     const username = $("su-user").value.trim();
-    const {status, data} = await post("/site/signup", {username, password: $("su-pass").value});
+    const {status, data} = await post("/site/signup", {username, email: $("su-email").value.trim(), password: $("su-pass").value});
     if (status === 201) {
       say("su-msg", "Account '" + data.username + "' created. Now log in: the first login of a new account asks for a second factor.", "ok");
-      $("su-pass").value = ""; $("li-user").value = data.username; $("li-pass").value = "";
+      $("su-pass").value = ""; $("su-email").value = ""; $("li-user").value = data.username; $("li-pass").value = "";
       tab("login"); say("li-msg", "Account '" + data.username + "' created. Enter your password to log in.", "ok");
       $("li-pass").focus();
     } else say("su-msg", data.error || "sign-up failed", "err");
@@ -141,11 +141,14 @@
     } else if (status === 200) {
       say("li-msg", "Password correct. Risk evaluated.", "ok");
       showResult(data);
+    } else if (status === 503) {
+      say("li-msg", "Password correct, but a second factor is needed. " + (data.error || "The code could not be e-mailed."), "err");
+      showResult(data);
     } else say("li-msg", data.error || "login failed", "err");
   };
 
   function lockScreen(seconds) {
-    $("mfa").replaceChildren();  // an older SMS box must not stay on screen while the account is locked
+    $("mfa").replaceChildren();  // an older code box must not stay on screen while the account is locked
     setDecision("BLOCK");
     $("meterbar").style.width = "100%"; $("meterbar").style.background = COLORS.BLOCK;
     $("riskline").textContent = "Account locked";
@@ -203,15 +206,16 @@
     fillTable($("ctx"), [["Impossible travel", x.impossible_travel], ["Travel speed (km/h)", x.speed_kmh],
                          ["Accounts from this IP (1h)", x.ip_fanout], ["Recent failed passwords", x.failed_attempts]]);
 
-    if (r.decision === "STEP_UP" && r.demo_code) stepUp(r);
+    if (r.decision === "STEP_UP" && r.email_hint) stepUp(r);
+    else if (r.decision === "STEP_UP" && r.error)
+      $("mfa").append(el("div", {className: "msg err"}, "A second factor is needed. " + r.error));
     else if (r.decision === "ALLOW") $("mfa").append(el("div", {className: "msg ok"}, "Access granted."));
   }
 
   function stepUp(r) {
-    const box = el("div", {className: "sms"});
-    box.append(el("div", {className: "muted"}, "Simulated SMS — in a real system this code is sent to your phone:"),
-               el("div", {className: "code"}, r.demo_code),
-               el("div", {className: "muted"}, "Valid for " + Math.round((r.mfa_expires_s || 300) / 60) + " minutes, 5 tries."));
+    const box = el("div", {className: "mail"});
+    box.append(el("div", {}, "We emailed a 6-digit code to " + r.email_hint),
+               el("div", {className: "muted"}, "Valid for " + Math.round((r.mfa_expires_s || 300) / 60) + " minutes, 5 tries. Check your inbox and spam folder."));
     const row = el("div", {className: "mfa-row"});
     const input = el("input", {placeholder: "6-digit code", inputMode: "numeric", maxLength: 6, autocomplete: "one-time-code"});
     const btn = el("button", {type: "button"}, "Verify");

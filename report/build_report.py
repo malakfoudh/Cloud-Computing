@@ -336,7 +336,7 @@ def build(results, out_path):
     s42, s5 = R["sig"]["runs"]["seed-42"], R["sig"]["all_seeds"]
     up = next(r["second"] for r in sc["timeline"] if r["in_service"] == 4)
     ci = lambda who, u=U: "{:.0f}–{:.0f}%".format(*[100 * x for x in u["all"][who]["detection_ci95"]])  # noqa: E731
-    roc = V["roc"].get(PROP) or V["roc"][MODEL]
+    roc = V["roc"][MODEL]  # model score alone: the sentence is about moving its working point
     near_fpr = 0.0612
     near = max((t for f, t in zip(roc["fpr"], roc["tpr"]) if f <= near_fpr))
     cfg = G["config"]
@@ -352,7 +352,7 @@ def build(results, out_path):
     seed_runs = seeds["runs"]
     base_better = sum(1 for r in seed_runs if r["baseline_detection"] > r["proposed_detection"])
     first_pct = 100 * U["first_login"]["baseline"]["legit"] / n_v["legit"]
-    ratio = gp["false_challenge_rate"] / gb["false_challenge_rate"]
+    ratio = gp["FP"] / gb["FP"]  # from the counts (946/322 = 2.9), as on the slides; rounded rates would give 3.0
     # ---- the statements the interpretation relies on: warn if the numbers stop supporting them ----
     claims = {
         "model+rules catches more takeovers than the baseline (generated)": gp["TP"] > gb["TP"],
@@ -442,7 +442,7 @@ def build(results, out_path):
         "instead of a yes/no rule. Phase 1 approved this idea; Phase 2 implements and tests it."))
     bl = [x for x in doc.paragraphs if x.style.name == "List Paragraph"][:4]
     set_text(bl[0], "A working prototype of a risk-adaptive authentication service on AWS, created from one "
-                    "CloudFormation template (VPC, EC2, load balancer, Auto Scaling, CloudFront, S3, DynamoDB, Lambda, IAM, CloudWatch), "
+                    "CloudFormation template (VPC, EC2, load balancer, Auto Scaling, CloudFront, S3, DynamoDB, Lambda, Cognito, IAM, CloudWatch; sign-in codes are sent with Amazon SES), "
                     "with a sign-up and login demo site.")
     set_text(bl[1], f"Two datasets stored in Amazon S3 and processed on EC2: a sample of the public RBA dataset [7] "
                     f"({VD['rows']:,} logins) and generated data ({GD['rows']:,} logins).")
@@ -529,31 +529,40 @@ def build(results, out_path):
         "address, network (ASN), country, city and position as headers, plus a secret header X-Origin-Verify; (3) the internet "
         "gateway passes it to the load balancer in the two public subnets; (4) the load balancer picks a healthy web server in one "
         "of two private subnets; (5) the server reads and writes the user's profile in DynamoDB (through the gateway endpoint), "
-        "applies the model and the hard rules, answers ALLOW, STEP_UP or BLOCK with the reasons, and stores the decision. A login "
-        "service of another company can still call POST /login-risk on the load balancer directly."))
+        "applies the model and the hard rules, answers ALLOW, STEP_UP or BLOCK with the reasons, and stores the decision; on the login site the server also (6) checks the password in Amazon Cognito and (7) sends the step-up code by e-mail with Amazon SES. A login "
+        "service of another company can still call POST /login-risk on the load balancer directly. Fig. 2 follows one login through these steps, "
+        "showing which AWS service runs each step and which table it reads or writes."))
     p = para_after(p, (
         "*Batch path:* (A) the EC2 worker downloads the public dataset from Zenodo through the NAT gateway; (B) it reads "
         "code and data from S3 and writes processed data, results and, for the generated data, the live model back; (C) a new profiles file in S3 starts a "
         "Lambda function, which (D) copies the profiles into DynamoDB; (E) web servers load the model from S3 when "
         "they start. One CloudFormation template "
-        "(infra/template.yaml) creates everything except the batch worker and the cost alert, which our scripts create."))
+        "(infra/template.yaml) creates everything except the batch worker and the cost alert, which our scripts create; the sender e-mail address in SES is also verified outside CloudFormation (stack.py ses-verify)."))
     para_after(p, (
-        "*Login demo site.* The page /site (demo/site.html) lets a person sign up and log in. Accounts live in the DynamoDB table "
-        "rba-accounts (passwords are stored as salted scrypt hashes and compared in constant time). The browser sends its own "
+        "*Login demo site.* The page /site (demo/site.html) lets a person sign up (user name, e-mail address, password) and log in. Accounts and passwords live in an "
+        "Amazon Cognito user pool (rba-users); only our web servers talk to Cognito, with the admin sign-in call and no client secret, and the browser never does. "
+        "Cognito's own MFA is off, because our risk engine decides. A password needs at least 8 characters, of any kind (Cognito policy and server check). The DynamoDB table rba-accounts keeps only the pending step-up code. The browser sends its own "
         "latitude and longitude (only if the user allows it; otherwise the approximate position of the network from CloudFront is "
         "used), browser, operating system and device type. Everything else is taken on the server: the time comes from the server clock "
         "(a time sent by the client is ignored), and IP address, network, country and city come from the CloudFront headers. "
-        "When the decision is STEP_UP, the page shows a simulated SMS code (6 digits, single use, 5 tries, valid 5 minutes). After "
+        "When the decision is STEP_UP, the server generates a 6-digit code and sends it by e-mail with Amazon SES (single use, 5 tries, valid 5 minutes, stored only as a hash); "
+        "the code is never shown on the page or returned in an answer. If the e-mail cannot be sent, the page says why: no sender is set up, the address is not verified in the SES sandbox, or a temporary failure (HTTP 503). A login runs in this order: the lockout check, the password check in Cognito, then the risk engine. After "
         f"{lock['failures']} wrong passwords within {lock['window_s'] // 3600} hour the account is locked for {lock['lock_s'] // 60} minutes and the page shows "
         "a countdown."))
     picture_in_cell(T[2].rows[0].cells[0], os.path.join(ROOT, "docs", "architecture.png"), 6.3)
     set_table_width(T[2], 7.0)
     fig1 = P_("Fig. 1.")
+    fig2_tpl = P_("Fig. 2.")  # template caption reused below for the two-datasets chart (found before the DFD caption exists)
     set_text(fig1, "Deployed AWS architecture with Region, Availability Zones, subnets and services. Orange numbers: real-time "
                    "login path. Blue letters: batch path.", keep=1)
     before = Paragraph(T[2]._tbl.getprevious(), fig1._parent)  # Fig. 1 spans both columns
     section_break_after(before, 2)
-    section_break_after(fig1, 1)
+    dfd_pic = picture_par(fig1, os.path.join(ROOT, "docs", "diagrams", "login_scoring_dfd.png"), 7.0)
+    dfd_cap = caption_after(dfd_pic, fig1, "Fig. 2.",
+                            "Data flow of one login on the login site, from the browser to the decision (Gane–Sarson notation). "
+                            "Numbered boxes are processes, with the AWS service that runs them in italics; D1–D7 are data stores; "
+                            "arrows carry the labelled data. Drawn in draw.io: docs/diagrams/login_scoring_dfd.drawio.")
+    section_break_after(dfd_cap, 1)
     fill_table(T[3], [
         ["Amazon CloudFront", "HTTPS for the demo site; viewer location headers", "1 distribution, default certificate, caching off, secret origin header"],
         ["Amazon VPC", "Private network", "10.20.0.0/16, 2 public + 2 private subnets in 2 zones, internet gateway, 1 NAT, S3 and DynamoDB endpoints"],
@@ -561,7 +570,9 @@ def build(results, out_path):
         ["Amazon EC2 (web)", "Demo page, login site and risk engine", "t3.micro, 2 vCPU, 1 GiB, 8 GB gp3, launch template rba-web"],
         ["Load balancer, Auto Scaling", "Spread and scale traffic", f"Application LB; 2 to 4 servers, target 300 requests/min per server"],
         ["Amazon S3", "Data, results, model, code", "Versioning, encryption, public access blocked"],
-        ["Amazon DynamoDB", "Profiles, accounts, IP activity, decisions", "4 tables, on-demand, encrypted"],
+        ["Amazon DynamoDB", "Profiles, step-up codes, IP activity, decisions", "4 tables, on-demand, encrypted"],
+        ["Amazon Cognito", "Accounts and passwords of the login site", "1 user pool (rba-users), 1 app client without secret, password of 8 characters or more, own MFA off"],
+        ["Amazon SES", "E-mails the step-up code", "Sandbox: one verified sender, verified recipients only"],
         ["AWS Lambda", "Publishes a new model", "Python 3.12, 1024 MB, own role and log group"],
         ["Amazon CloudWatch", "Monitoring", "Dashboard, 3 log groups, 3 alarms with e-mail"],
         ["AWS IAM", "Access control", "3 roles, 3 member users"],
@@ -580,7 +591,7 @@ def build(results, out_path):
         "*Roles.* No access key exists in the code or repository. Each part has its own role with only the rights it "
         "needs: the batch role can read the code and can read and write only the project's data folders; the web role can read code/ and model/, "
         "use the profile, IP and decision tables with only the actions it needs, and call only GetItem, PutItem and UpdateItem on the "
-        "accounts table (no scan, no delete); the Lambda role can read one file and write one table. The "
+        "step-up table (no scan, no delete), sign in and sign up users in the one Cognito user pool, and send e-mail with SES only from the configured sender address; the Lambda role can read one file and write one table. The "
         "two EC2 roles also allow Session Manager, so no SSH is needed. Each "
         "member has an IAM user with read-only rights. Our type of account (an AWS project on the Free plan) does not allow "
         "IAM groups or console passwords, so policies are attached to the users directly and these users cannot sign in to the console."))
@@ -598,7 +609,7 @@ def build(results, out_path):
         "API stays reachable for a login server. To stop anybody from forging the location headers, CloudFront adds a secret header "
         "X-Origin-Verify, and the web servers refuse every /site/ API call without it (HTTP 403, constant-time comparison). The "
         "secret is generated by our stack script, is never printed or stored in the repository, and reaches the servers as a "
-        "stack parameter. Passwords and one-time codes are stored only as salted hashes. The demo is still not for real passwords."), like=sec)
+        "stack parameter. Passwords are kept by Cognito, never by our code, and one-time codes are stored only as salted hashes. The public decision API refuses accounts of the login site (HTTP 403), so nobody can lock them, pass their second factor or skip the e-mailed code through it. The demo is still not for real passwords."), like=sec)
 
     secs = R["gen_log"]["total_seconds"] + F["seconds"] + R["pub_log"]["total_seconds"]
     fixed = PRICE["alb_hour"] + PRICE["nat_hour"] + 3 * PRICE["ipv4_hour"]
@@ -683,7 +694,7 @@ def build(results, out_path):
         f"{lib['scikit-learn']}, SciPy, Matplotlib and boto3. The scoring file (rba/scoring.py) is plain Python and is the same file in "
         "the experiments and on the web servers, so offline and live scores match. Main modules: fetch_real, "
         "generate_data, preprocess, engine (replays logins in time order: score first, learn after), experiments, plots "
-        "and pipeline; webapp/server.py is the live service and webapp/accounts.py the accounts of the demo site; infra/ holds the CloudFormation template, the "
+        "and pipeline; webapp/server.py is the live service and webapp/accounts.py the accounts (Cognito) and e-mailed codes (SES) of the demo site; infra/ holds the CloudFormation template, the "
         f"script that creates and deletes the stack, and the scaling test. Code: {REPO_URL}."))
 
     # ---- VI. Experimental setup ----
@@ -704,7 +715,7 @@ def build(results, out_path):
     sg = lambda p: "significant" if p < 0.05 else "not significant"  # noqa: E731
     lab_like, cap_like = P_("TABLE III"), P_("Comparison of Baseline")
     body_like = set_text(P_("[Report genuine results"), (
-        f"Table III and Fig. 2 compare the policies. *Generated data:* the deployed policy (model plus rules) caught {gp['TP']} of {n_g['ato']} takeovers "
+        f"Table III and Fig. 3 compare the policies. *Generated data:* the deployed policy (model plus rules) caught {gp['TP']} of {n_g['ato']} takeovers "
         f"({pct(gp['detection_rate'])}%) against {gb['TP']} for the baseline, but challenged {pct(gp['false_challenge_rate'], 2)}% of legitimate logins against "
         f"{pct(gb['false_challenge_rate'], 2)}%, {ratio:.1f} times as many ({gp['FP']:,} against {gb['FP']:,} logins). In this run the extra catches are "
         f"{sg(s42['mcnemar_exact_p'])} (McNemar p {pval(s42['mcnemar_exact_p'])}); pooled over {n_seeds} seeds the policy alone caught {s5['only_proposed_caught']} takeovers and the "
@@ -748,11 +759,13 @@ def build(results, out_path):
     figs = os.path.join(results, "figures")
     fig_path = lambda name: resolve(results, os.path.join("figures", name))  # noqa: E731
     picture_in_cell(T[5].rows[0].cells[0], fig_path("fig_two_datasets.png"), 3.2)
-    fig2 = P_("Fig. 2.")
+    fig2 = fig2_tpl
     set_text(fig2, "Share of takeovers caught (with 95% intervals; higher is better) and of legitimate logins challenged (lower is "
                    "better; note the different scales), for the baseline and the deployed policy (model + rules) on both datasets.", keep=1)
+    assert fig2.runs[0].text.startswith("Fig. 2."), fig2.runs[0].text
+    fig2.runs[0].text = fig2.runs[0].text.replace("Fig. 2.", "Fig. 3.", 1)  # Fig. 2 is the login-flow DFD
     pic = picture_par(fig2, resolve(results, os.path.join("real_data", "figures", "fig_roc.png")), 3.1)
-    cap = caption_after(pic, fig2, "Fig. 3.", "Public data: detection rate against false-challenge rate (ROC curves). "
+    cap = caption_after(pic, fig2, "Fig. 4.", "Public data: detection rate against false-challenge rate (ROC curves). "
                         "Dots mark the baseline and our operating point.")
 
     tno = [4]  # next table number (Table III is the template's)
@@ -878,12 +891,12 @@ def build(results, out_path):
     rows_at = [[f"{atk(k)} ({v['n']})", pct(v["baseline"], 0), pct(v["proposed"], 0), pct(v["proposed_model_only"], 0), pct(v["rules_only"], 0)]
                for k, v in at.items()]
     txt2 = para_after(spacer, (
-        f"Fig. 4 and Table {roman(tno[0])} split the generated takeovers by attack type. Targeted attacks, which come from the victim's own country at the victim's usual hours, are the hardest: "
+        f"Fig. 5 and Table {roman(tno[0])} split the generated takeovers by attack type. Targeted attacks, which come from the victim's own country at the victim's usual hours, are the hardest: "
         f"the deployed policy caught {pct(at['targeted']['proposed'], 0)}%, the model alone {pct(at['targeted']['proposed_model_only'], 0)}%, the rules alone "
         f"{pct(at['targeted']['rules_only'], 0)}% and the baseline {pct(at['targeted']['baseline'], 0)}% of {at['targeted']['n']}. The block tier stopped "
         f"{pct(gp['block_rate_ato'], 0)}% of the generated takeovers outright, but only {pct(vp['block_rate_ato'], 0)}% of the public ones."), like=body_like)
     pic = picture_par(txt2, fig_path("fig_by_attack.png"), 3.1)
-    cap4 = caption_after(pic, fig2, "Fig. 4.", "Generated data: share of takeovers caught per attack type (n = takeovers in the test period).")
+    cap4 = caption_after(pic, fig2, "Fig. 5.", "Generated data: share of takeovers caught per attack type (n = takeovers in the test period).")
     spacer, t_attack = numbered_table(cap4, "Takeovers Caught per Attack Type, Generated Data (%)",
                                       ["Attack (n)", "Baseline", "Model + rules", "Model only", "Rules only"], rows_at, [1.3, 0.55, 0.65, 0.55, 0.55])
 
@@ -924,27 +937,27 @@ def build(results, out_path):
     p = set_text(P_("[Report cloud-specific measurements"), (
         f"*Batch.* The worker downloaded the public file, checked it, counted it twice and cut the sample in {F['seconds'] / 60:.0f} minutes. The public experiment "
         f"then took {R['pub_log']['total_seconds']:.0f} s and the generated one, with {n_seeds} seeds, {R['gen_log']['total_seconds']:.0f} s. Scoring one login takes "
-        f"{V['engine']['mean_score_latency_us']:.0f} µs, against {V['engine']['mean_baseline_latency_us']:.0f} µs for the rules. Fig. 5 shows that time grows about linearly: "
+        f"{V['engine']['mean_score_latency_us']:.0f} µs, against {V['engine']['mean_baseline_latency_us']:.0f} µs for the rules. Fig. 6 shows that time grows about linearly: "
         f"{s0['events']:,} logins took {s0['seconds']:.1f} s and {s1['events']:,} took {s1['seconds']:.1f} s."))
     pic = picture_par(p, fig_path("fig_scaling.png"), 3.1)
-    cap = caption_after(pic, fig2, "Fig. 5.", "Batch time on the EC2 worker for growing numbers of logins (labels: logins per second).")
+    cap = caption_after(pic, fig2, "Fig. 6.", "Batch time on the EC2 worker for growing numbers of logins (labels: logins per second).")
     p = para_after(cap, (
         f"*Live service.* We sent {sum(r['requests'] for r in lv):,} test logins from outside AWS through CloudFront over HTTPS (the path real users take), with {sum(r['errors'] for r in lv) or 'no'} errors. The median answer took "
-        f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 6); about {last['server_p50_ms']:.0f} ms of that is "
+        f"{lv[0]['p50_ms']:.0f} ms with one client and {last['p50_ms']:.0f} ms with {last['concurrency']} clients (Fig. 7); about {last['server_p50_ms']:.0f} ms of that is "
         "spent in the server, the rest is the internet path and a new HTTPS connection per request. Sent directly to the load balancer over HTTP from the same "
         "home connection, about one connection in four was dropped and retried after seconds, while CloudFront's own connections to the load balancer were "
         "steady and the load balancer counted no rejected connections, so we report the CloudFront path." + (
             f" These two tests ran on {measured}, before the hard rules, the lockout and the demo site were added to the service, and we did not repeat them; "
             "the rules add only a few comparisons per request, but this is not measured." if LOAD_TEST_BEFORE_RULES else "")), like=body_like)
     pic = picture_par(p, fig_path("fig_api_latency.png"), 3.1)
-    cap = caption_after(pic, fig2, "Fig. 6.", "Response time of the live service for 1 to 20 clients at the same time (median and 95th percentile).")
+    cap = caption_after(pic, fig2, "Fig. 7.", "Response time of the live service for 1 to 20 clients at the same time (median and 95th percentile).")
     p = para_after(cap, (
         f"*Scaling.* We then sent logins without pause for {sc['minutes']:.0f} minutes with {sc['clients']} clients, about {sc['total']['ok'] / sc['minutes'] / 1000:.1f} thousand per minute. The Auto Scaling "
         f"group started with two servers, reacted to the alarm on requests per server, and had four in service after {up / 60:.1f} minutes "
-        f"(Fig. 7). All {sc['total']['ok']:,} logins were answered, with {sc['total']['errors'] or 'no'} errors. After the load stopped the group returned to two "
+        f"(Fig. 8). All {sc['total']['ok']:,} logins were answered, with {sc['total']['errors'] or 'no'} errors. After the load stopped the group returned to two "
         "servers by itself. The delay comes from the alarm, which needs several minutes of high load, so a short burst must be handled by the running servers."), like=body_like)
     pic = picture_par(p, fig_path("fig_autoscaling.png"), 3.1)
-    cap = caption_after(pic, fig2, "Fig. 7.", "Auto Scaling test: logins per minute (top) and number of web servers (bottom).")
+    cap = caption_after(pic, fig2, "Fig. 8.", "Auto Scaling test: logins per minute (top) and number of web servers (bottom).")
     para_after(cap, (
         "*Monitoring.* The dashboard shows decisions, servers, requests, response time and CPU. During the test the alarm for "
         "many blocked logins (10 or more per minute) went off and returned to normal afterwards, as intended."), like=body_like)
@@ -967,7 +980,7 @@ def build(results, out_path):
         + (" This suggests that our generator makes attackers' devices easier to recognise than they are in practice, so the public result should "
            "be trusted more." if no_dev_pub else "")), like=p)
     p = para_after(p, (
-        f"*What the score adds.* A rule has one fixed working point; a score can be moved. Read from the test curve in Fig. 3, the policy would catch about "
+        f"*What the score adds.* A rule has one fixed working point; a score can be moved. Read from the test curve in Fig. 4, the learned score alone (without the rules) would catch about "
         f"{100 * near:.0f}% of the public takeovers while challenging only about {100 * near_fpr:.0f}% of legitimate logins. We did not choose this point in advance, so it is a hint for "
         "future work and not a result. The score also adds a block tier and shows its reasons."), like=p)
     p = para_after(p, (
@@ -1005,15 +1018,15 @@ def build(results, out_path):
         "a custom domain with a certificate on the load balancer would close the gap. (ix) POST /login-risk trusts its caller by design, because it is meant to be called by a "
         "login server: anyone who reaches the load balancer can send any user, address or position. It needs caller authentication (for example IAM or mutual TLS) in production. "
         "(x) The lockout lets an attacker lock a known account out for five minutes at a time, so it needs per-address throttling or a way to unlock. "
-        "(xi) The second factor is simulated: the page shows the code instead of sending an SMS. (xii) The origin secret is passed to the servers "
+        "(xi) The code is sent by e-mail, not by SMS or an app. Amazon SES is in the sandbox, so it sends only to verified addresses: a tester must verify their address first, and a public site would need production access. (xii) The origin secret is passed to the servers "
         "as a stack parameter in their start-up script; AWS Secrets Manager would be better. (xiii) The service has one NAT gateway, so one zone failure would cut outgoing "
         "internet access. (xiv) The account type does not allow console sign-in for the member users."
         + (" (xv) The load and scaling tests were run before the rules and the demo site were added." if LOAD_TEST_BEFORE_RULES else "")), like=lim)
     para_after(lim, (
         "*Future work.* A device is recognised only by browser family and operating system. A MAC address cannot be used: it never leaves the local network, "
         "so a server on the internet does not see it, and browsers do not reveal it. A persistent device cookie (\"remember this device\") would be a stronger "
-        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, treat first logins separately, send real "
-        "SMS or app-based codes, add a domain name, and connect the service to an identity provider."), like=lim)
+        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, treat first logins separately, send "
+        "codes by SMS or an app (and ask SES for production access), add a domain name, and connect the service to an identity provider."), like=lim)
     cl = set_text(P_("[Summarise the problem"), (
         "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context, applies hard rules (new user, new country, new device, "
         "impossible travel, lockout) and asks for MFA only when needed. It runs in its own network across two Availability Zones behind CloudFront and a load balancer, is created from one template, and "
@@ -1107,9 +1120,9 @@ def build(results, out_path):
 
 # screenshots in docs/evidence/, shown in the appendix when the file exists
 EVIDENCE = [
-    ("ec2_instances.png", "EC2 console: four web servers (t3.micro) in two zones after scaling, and the finished batch worker (m7i-flex.large)."),
-    ("autoscaling_activity.png", "Auto Scaling group rba-web: the request alarm changed the number of servers from 2 to 4."),
-    ("launch_template.png", "Launch template of the web servers: AMI, instance type t3.micro, key pair and security group."),
+    ("ec2_instances.png", "EC2 console after the Cognito update: two web servers (t3.micro) running, one in each Availability Zone; the two terminated ones were replaced by an instance refresh."),
+    ("autoscaling_activity.png", "Auto Scaling group rba-web during the scaling test of Fig. 8 (17 Dec 22:40 UTC): the request alarm raised the desired capacity from 2 to 4 and launched i-0a1122b3128b0895f; the later termination is from an instance refresh on 18 Dec."),
+    ("launch_template.png", "Launch template rba-web, version 3 (the one the Auto Scaling group uses): AMI ami-0f4ee4755de7eb299, instance type t3.micro, key pair rba-key, security group, and an 8 GiB encrypted gp3 volume."),
     ("load_balancer.png", "Application Load Balancer and its healthy targets."),
     ("vpc_map.png", "VPC resource map: two public and two private subnets in two Availability Zones, with their route tables."),
     ("s3_bucket.png", "S3 bucket with the code, model, processed, raw, results and seeds folders."),
@@ -1118,8 +1131,10 @@ EVIDENCE = [
     ("dashboard_bottom.png", "CloudWatch dashboard: CPU and the latest decisions from the application log."),
     ("alarm_history.png", "CloudWatch alarm \"many blocked logins\": it went off during the test and recovered."),
     ("cloudfront.png", "Amazon CloudFront distribution d3powe8k9hxpf9.cloudfront.net: its only origin is the load balancer (Elastic Load Balancing, HTTP only), giving HTTPS for the demo site."),
-    ("site_login.png", "Demo site: login with the decision, the reasons and the captured context: location, browser and system from the device; server time, IP address, network, country and city from the server (IP address and coordinates blurred for privacy)."),
+    ("site_login.png", "Demo site after the Cognito update: the first login of a new account gets STEP-UP (reason: new user) and the 6-digit code is e-mailed by Amazon SES, never shown on the page. Panels show the context from the device (browser location, browser, system) and from the server (time, IP address, network, country, city); IP address and coordinates blurred for privacy."),
     ("cloudformation.png", "CloudFormation stack rba, deployed successfully (UPDATE_COMPLETE)."),
+    ("cognito.png", "Amazon Cognito user pool rba-users: the accounts and passwords of the demo site."),
+    ("ses.png", "Amazon SES: the verified sender address of the step-up code (address blurred; SES sandbox)."),
     ("lambda.png", "Lambda function rba-profile-loader, started by S3 when a new model is uploaded."),
     ("demo_block.png", "Live demo on EC2 behind the load balancer: an account takeover is blocked."),
     ("billing.png", "AWS credits on 17 December 2026: $180 available. The used amount still shows $0 because AWS updates this page about once a day."),

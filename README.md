@@ -16,10 +16,28 @@ blocked. Every answer lists its reasons, and the time always comes from the serv
 | Live service | **EC2** `t3.micro` + **Application Load Balancer** + **Auto Scaling** | demo page, `POST /login-risk` and the login site; 2 to 4 servers |
 | HTTPS | **CloudFront** | HTTPS for `/site` (browsers share their location only on HTTPS); adds the visitor's country, city and network, and a secret header `X-Origin-Verify` |
 | Storage | **S3** | raw and processed data, results, model, code |
-| State | **DynamoDB** | user profiles, IP activity, decisions, accounts of the login site (`rba-accounts`) |
+| State | **DynamoDB** | user profiles, IP activity, decisions, pending step-up codes of the login site (`rba-accounts`, hashed) |
+| Accounts | **Cognito** | user pool `rba-users`: accounts and passwords of the login site (at least 8 characters); only the web servers call it |
+| Step-up e-mail | **SES** | e-mails the 6-digit step-up code (sandbox: verified addresses only) |
 | Model publishing | **Lambda** | copies new profiles from S3 into DynamoDB |
 | Monitoring | **CloudWatch**, **SNS**, **Budgets** | dashboard, logs, 3 alarms, cost alert |
 | Access | **IAM** | one least-privilege role per part, one read-only user per member, no keys in the code |
+
+### Diagrams (draw.io)
+
+Editable sources are in [`docs/diagrams/`](docs/diagrams/): open a `.drawio` file in VS Code with the *Draw.io Integration* extension (or at [app.diagrams.net](https://app.diagrams.net)). After editing, export the page as PNG next to it.
+
+**Cloud architecture** ([`architecture.drawio`](docs/diagrams/architecture.drawio)): every AWS service with its place in the VPC, subnets and Availability Zones. Red numbers 1–9 are the real-time login path, blue letters A–D the offline training path.
+
+![architecture (draw.io)](docs/diagrams/architecture.png)
+
+**Data flow of one login, from the browser to the decision** ([`login_scoring_dfd.drawio`](docs/diagrams/login_scoring_dfd.drawio), report Fig. 2): Gane–Sarson notation. Numbered boxes are the steps (with the AWS service that runs each one in italics), D1–D7 the data stores (DynamoDB tables, Cognito, S3 model, CloudWatch Logs), and every arrow is labelled with the data it carries.
+
+![login data flow](docs/diagrams/login_scoring_dfd.png)
+
+The same file has a second page with the level-0 context diagram:
+
+![login context diagram](docs/diagrams/login_scoring_context.png)
 
 ## Results
 
@@ -118,8 +136,13 @@ Test without AWS:
 ```bash
 .venv/bin/python deploy/launch_ec2_job.py --real --wait
 ```
-5. Start the two web servers. The command prints both addresses: the demo page (`http://...`, scenarios) and the login
+5. Set up the e-mail for the login site's step-up codes (Amazon SES, see "Login demo site" below), then start the two
+   web servers. The command prints both addresses: the demo page (`http://...`, scenarios) and the login
    site (`https://.../site`, through CloudFront).
+```bash
+.venv/bin/python infra/stack.py ses-verify sender@example.com you@example.com   # click the link in each inbox
+.venv/bin/python infra/stack.py up --ses-from sender@example.com
+```
 ```bash
 .venv/bin/python infra/stack.py live
 ```
@@ -134,15 +157,16 @@ Test without AWS:
 
 | Report | Command | File |
 |---|---|---|
-| Tables I, III, IV and Figs. 2, 4, 5 (generated) | step 2 | `results/metrics.json`, `results/seed_summary.json` |
-| Tables I, III, IV and Figs. 2, 3 (public) | steps 3 and 4 | `results/real_data/` |
+| Tables I, III, IV and Figs. 3, 5, 6 (generated) | step 2 | `results/metrics.json`, `results/seed_summary.json` |
+| Tables I, III, IV and Figs. 3, 4 (public) | steps 3 and 4 | `results/real_data/` |
 | Test over five seeds (model + rules against baseline) | `.venv/bin/python -m rba.significance` | `results/significance.json` |
 | Rule costs and benefits | step 2 (and 4 for public data) | `rules_ablation`, `rule_stats`, `lockout` in `metrics.json` |
 | Demo users back to trained state | `.venv/bin/python infra/stack.py reset-demo` | `s3://<bucket>/model/profiles.json` |
-| Fig. 6, response time (through CloudFront, the path users take) | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20 --url https://<cloudfront-domain>` | `results/api_latency.json` |
+| Fig. 7, response time (through CloudFront, the path users take) | `.venv/bin/python -m deploy.load_test --requests 300 --levels 1 5 10 20 --url https://<cloudfront-domain>` | `results/api_latency.json` |
 | Why new device and not new IP or ASN (design check) | `.venv/bin/python -m rba.rule_candidates --processed s3://<bucket>/processed/events.csv.gz` | `results/rule_candidates.json` |
-| Fig. 7, scaling | `.venv/bin/python infra/scale_test.py` | `results/autoscaling.json` |
+| Fig. 8, scaling | `.venv/bin/python infra/scale_test.py` | `results/autoscaling.json` |
 | Fig. 1 | `.venv/bin/python docs/make_architecture.py` | `docs/architecture.png` |
+| Fig. 2, login data flow | edit in draw.io (VS Code extension), export PNG | `docs/diagrams/login_scoring_dfd.drawio`, `.png` |
 | All charts | `.venv/bin/python -m rba.plots` | `results/figures/` |
 | The report | `.venv/bin/python report/build_report.py` | `report/CS489_Phase2_Report.docx` |
 
@@ -164,13 +188,31 @@ The site works only through that CloudFront address: the web servers reject `/si
 | Time | server | the decision service reads its own clock; a time sent by the page is ignored |
 | IP address, network (ASN), country, city | server | `CloudFront-Viewer-*` headers; never taken from the page |
 
-- Accounts are in the DynamoDB table `rba-accounts` (passwords stored as salted scrypt hashes). The risk engine sees the account as `site:<username>`.
+- Accounts and passwords are in an **Amazon Cognito** user pool (`rba-users`, output `UserPoolId`). Only our web servers talk to
+  Cognito (`AdminInitiateAuth`, password check only; the tokens are discarded): the browser never does. Cognito's own MFA
+  and threat protection are off, because our risk engine decides ALLOW / STEP_UP / BLOCK for every login. The risk engine
+  sees the account as `site:<username>`. The DynamoDB table `rba-accounts` keeps only the second-factor state.
+- Sign-up asks for username, **e-mail** and password. We confirm the account ourselves, so Cognito sends no confirmation e-mail.
 - A new account always gets a second-factor check on its first login. Impossible travel, a new country and a new device
   (a browser family or system never used on the account; another version of the same browser does not count) also trigger it.
   The page lists the reasons.
-- The second factor is simulated: the page shows the 6-digit code as an "SMS" (valid 5 minutes, 5 tries). A real system would send it to a phone.
-- 5 wrong passwords within an hour lock the account for 5 minutes; the password is not even checked while it is locked.
-- To try it: sign up, log in (STEP_UP: new user), enter the code, log in again (ALLOW), then log in from another browser
+- The second factor is a 6-digit code that the server generates and **e-mails with Amazon SES** (subject "Your sign-in code";
+  valid 5 minutes, 5 tries, single use, stored only as a hash). The page says "We emailed a 6-digit code to o***@gmail.com";
+  the code is never shown on the page or returned in any response. If `SesFromAddress` is empty or SES refuses to send,
+  the site answers 503 "email sending is not set up". If the recipient is not verified in the SES sandbox, it answers 503
+  "we could not e-mail the code: this demo can only send to addresses verified in Amazon SES (sandbox)"; any other SES failure gives
+  "we could not send the e-mail code, try again". Fix: sign up with a verified address, or verify it with `ses-verify`.
+- Passwords need at least 8 characters, of any kind (Cognito password policy, checked again by the server).
+- The public decision API (`/login-risk`, `/login-failed`, `/mfa-verified`) refuses accounts of the login site (`site:...`, HTTP 403),
+  so the e-mailed code cannot be bypassed.
+- 5 wrong passwords within an hour lock the account for 5 minutes; the password is not even checked while it is locked
+  (our lock is checked before Cognito; Cognito's own temporary lockout also counts as a failed password).
+- **SES sandbox:** a new SES account can send only to verified addresses. Verify the sender and every address a tester signs
+  up with: `.venv/bin/python infra/stack.py ses-verify ADDRESS...` (SES e-mails a link, click it), check with
+  `.venv/bin/python infra/stack.py ses-status` (also shows whether the account is in the sandbox), and deploy the sender with
+  `.venv/bin/python infra/stack.py up --ses-from sender@example.com` (kept on later deploys). The SES identity is not
+  created by CloudFormation. The web role may send only from that address (`ses:FromAddress`).
+- To try it: sign up (with an e-mail address verified in SES), log in (STEP_UP: new user), enter the code from the e-mail, log in again (ALLOW), then log in from another browser
   (new device) or fake a far-away position in the browser developer tools, Sensors (impossible travel).
   Do not use a real password: it is a demo.
 
@@ -194,12 +236,13 @@ Delete everything after grading, including the data in S3:
 ```
 infra/      template.yaml (CloudFormation), stack.py (create, run, delete), scale_test.py
 rba/        fetch_real, generate_data, preprocess, scoring, engine, experiments, significance, plots, pipeline, rule_candidates
-webapp/     server.py (live service), accounts.py (accounts of the login demo site)
+webapp/     server.py (live service), accounts.py (login demo site: Cognito accounts, step-up code by SES)
 lambda_fn/  handler.py, the decision logic used by the web servers
 deploy/     launch_ec2_job.py (EC2 jobs), load_test.py (response time)
 demo/       the demo page, and the sign-up and login site (site.html, site.js)
 results/    results of the AWS runs
-docs/       architecture picture, console screenshots, demo script
+docs/       architecture picture, console screenshots (docs/evidence, incl. cognito.png, ses.png), demo script
+docs/diagrams/  editable draw.io diagrams (architecture, login-to-decision DFD) with PNG exports
 report/     build_report.py and the report
 tests/      tests that need no AWS
 ```

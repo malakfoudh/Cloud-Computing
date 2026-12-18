@@ -104,9 +104,9 @@
   ul.reasons li::before { content:""; position:absolute; left:4px; top:.55em; width:8px; height:8px; border-radius:50%; background:currentColor; opacity:.35; }
   ul.reasons li:nth-child(2) { animation-delay:.04s; } ul.reasons li:nth-child(3) { animation-delay:.08s; }
 
-  .sms { margin-top:18px; padding:18px; border-radius:16px; background:color-mix(in srgb, var(--step) 10%, var(--card));
+  .sms, .mail { margin-top:18px; padding:18px; border-radius:16px; background:color-mix(in srgb, var(--step) 10%, var(--card));
          border:1px solid color-mix(in srgb, var(--step) 30%, transparent); animation:rise .45s var(--spring); }
-  .sms .code { font-size:2rem; font-weight:700; letter-spacing:.24em; color:var(--step); font-variant-numeric:tabular-nums; margin:4px 0; }
+  .sms .code, .mail .code { font-size:2rem; font-weight:700; letter-spacing:.24em; color:var(--step); font-variant-numeric:tabular-nums; margin:4px 0; }
   .mfa-row { display:flex; gap:10px; margin-top:12px; }
   .mfa-row input { flex:1; letter-spacing:.3em; font-variant-numeric:tabular-nums; }
   .mfa-row button { background:var(--accent); color:var(--accent-ink); font-weight:600; }
@@ -120,7 +120,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before { animation-duration:.01ms !important; transition-duration:.01ms !important; }
-    .msg:not(:empty), .decision.pop, ul.reasons li, .sms { animation:fade .2s ease !important; }
+    .msg:not(:empty), .decision.pop, ul.reasons li, .sms, .mail { animation:fade .2s ease !important; }
   }
   @media (prefers-reduced-transparency: reduce) {
     header { background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none; }
@@ -151,6 +151,8 @@
       <form id="form-signup" class="hidden" autocomplete="off">
         <label for="su-user">Username (3–32 characters: a-z, 0-9, _ . -)</label>
         <input id="su-user" maxlength="32" autocomplete="username" required>
+        <label for="su-email">E-mail (the step-up code is sent here)</label>
+        <input id="su-email" type="email" maxlength="254" autocomplete="email" required>
         <label for="su-pass">Password (at least 8 characters)</label>
         <input id="su-pass" type="password" maxlength="128" autocomplete="new-password" required>
         <button class="primary" type="submit">Create account</button>
@@ -164,7 +166,7 @@
         <button class="primary" type="submit" id="li-btn">Log in and evaluate risk</button>
         <div class="msg" id="li-msg" role="status"></div>
       </form>
-      <div class="muted note">A brand-new account always gets a second-factor check on its first login.
+      <div class="muted note">A brand-new account always gets a second-factor check on its first login: a 6-digit code sent by e-mail.
         This is a demo: do not use a real password.</div>
     </div>
     <div class="card">

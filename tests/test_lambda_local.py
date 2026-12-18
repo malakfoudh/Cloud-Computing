@@ -306,6 +306,40 @@ def test_new_browser_version_is_not_a_new_device():
     assert scoring.apply_rules("ALLOW", dict(normal, browser=newer), profile, {"impossible_travel": 0.0}) == ("ALLOW", [])
 
 
+def test_site_accounts_are_not_reachable_through_the_public_api():
+    """'site:...' accounts belong to /site: the public routes answer 403 and change nothing for them."""
+    for backend in ("dynamodb", "s3"):
+        h, clock, uid, prof, normal = setup_user(backend)
+        site = dict(normal, user_id="site:alice")
+        code, r = call(h, "POST /login-risk", site)
+        assert code == 403 and "error" in r, (backend, code, r)
+        code, r = call(h, "POST /login-failed", {"user_id": "site:alice", "ip": "9.9.9.9"})
+        assert code == 403 and "error" in r, (backend, code, r)
+        assert h._get_profile("site:alice")["fails"] == [] and h._get_profile("site:alice")["n"] == 0
+
+        # /mfa-verified: the event belongs to a site account -> 403, the step-up stays pending, nothing learned
+        ev = h._event_from_body(site, clock.t)
+        h._state.put_event("site-e1", {"user_id": "site:alice", "ts": ev["ts"], "decision": "STEP_UP",
+                                       "score": "1", "event": json.dumps(ev)}, 0)
+        code, r = call(h, "POST /mfa-verified", {"event_id": "site-e1"})
+        assert code == 403 and "error" in r, (backend, code, r)
+        assert h._state.get_event("site-e1")["decision"] == "STEP_UP"
+        assert h._get_profile("site:alice")["n"] == 0
+
+        # a normal user on the same routes is unaffected
+        code, r = call(h, "POST /login-risk", normal)
+        assert code == 200 and r["decision"] == "ALLOW", (backend, code, r)
+        code, r = call(h, "POST /login-failed", {"user_id": uid, "ip": "9.9.9.9"})
+        assert code == 200 and r["recorded"] is True, (backend, code, r)
+        nev = h._event_from_body(dict(normal, user_id="u02485"), clock.t)
+        h._state.put_event("normal-e1", {"user_id": "u02485", "ts": nev["ts"], "decision": "STEP_UP",
+                                         "score": "1", "event": json.dumps(nev)}, 0)
+        code, r = call(h, "POST /mfa-verified", {"event_id": "normal-e1"})
+        assert code == 200 and r == {"updated": True, "history_logins": 1}, (backend, code, r)
+        assert h._get_profile("u02485")["n"] == 1
+        assert h._state.get_event("normal-e1")["decision"] == "STEP_UP_PASSED"
+
+
 if __name__ == "__main__":
     test_dynamodb()
     test_s3()
@@ -318,4 +352,5 @@ if __name__ == "__main__":
     test_lockout_after_five_failures()
     test_failures_outside_the_window_do_not_lock()
     test_rules_only_raise()
+    test_site_accounts_are_not_reachable_through_the_public_api()
     print("OK")

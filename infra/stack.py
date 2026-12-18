@@ -4,6 +4,8 @@
   python infra/stack.py train                        run the experiments on EC2, download the results
   python infra/stack.py live                         start 2 web servers behind the load balancer
   python infra/stack.py status                       what is running now, and the demo address
+  python infra/stack.py ses-verify ADDRESS...        ask SES to verify sender / recipient e-mail addresses
+  python infra/stack.py ses-status                   SES identities, verification status, sandbox or not
   python infra/stack.py reset-demo                   put the demo users' profiles back to the trained ones
   python infra/stack.py pause                        stop the web servers (network still costs a little)
   python infra/stack.py down                         delete everything, so nothing costs money
@@ -97,6 +99,8 @@ def save_outputs(sess):
            "web_group": o["WebGroupName"], "target_group": o["TargetGroupArn"], "dashboard": o["DashboardUrl"]}
     if "SiteUrl" in o:
         out["site_url"] = o["SiteUrl"]
+    if "UserPoolId" in o:
+        out["user_pool_id"], out["user_pool_client_id"] = o["UserPoolId"], o.get("UserPoolClientId")
     with open(OUT, "w") as f:
         json.dump(out, f, indent=2)
     return out
@@ -136,6 +140,8 @@ def up(sess, a):
     if a.email:
         cost_alert(sess, sess.client("sts").get_caller_identity()["Account"], a.email)
     changes = {"AlertEmail": a.email} if a.email else {}
+    if a.ses_from is not None:
+        changes["SesFromAddress"] = a.ses_from
     out = deploy(sess, **changes)
     upload_code(sess, out)
     print("\nREADY. Next: python infra/stack.py train")
@@ -211,6 +217,41 @@ def status(sess, a):
     print("demo:     ", out["api_url"], "\ndashboard:", out["dashboard"])
     if out.get("site_url"):
         print("site:     ", out["site_url"])
+    if out.get("user_pool_id"):
+        print("user pool:", out["user_pool_id"], "(Cognito, accounts of the login site)")
+
+
+def ses_verify(sess, a):
+    """SES sends a verification link to each address; the owner must click it."""
+    if not a.addresses:
+        sys.exit("Give at least one address: python infra/stack.py ses-verify you@example.com")
+    ses = sess.client("sesv2")
+    for address in a.addresses:
+        try:
+            ses.create_email_identity(EmailIdentity=address)
+            print(f"{address}: check inbox and click the link")
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "AlreadyExistsException":
+                print(f"{address}: already known to SES (see: python infra/stack.py ses-status)")
+            else:
+                raise
+    print("In the SES sandbox the sender AND every recipient must be verified.")
+
+
+def ses_status(sess, a):
+    ses = sess.client("sesv2")
+    acct = ses.get_account()
+    print("SES account:", "production access" if acct.get("ProductionAccessEnabled") else
+          "SANDBOX (only verified addresses can receive mail, 200 messages a day)")
+    items = ses.list_email_identities(PageSize=100).get("EmailIdentities", [])
+    for i in items:
+        print(f"  {i['IdentityName']:40} {i.get('VerificationStatus', '?'):10} {i['IdentityType']}")
+    if not items:
+        print("  no identities yet: python infra/stack.py ses-verify ADDRESS")
+    stack = describe(sess.client("cloudformation"))
+    if stack:
+        current = {p["ParameterKey"]: p.get("ParameterValue", "") for p in stack["Parameters"]}.get("SesFromAddress", "")
+        print("sender used by the web servers (SesFromAddress):", current or "(not set: python infra/stack.py up --ses-from ADDRESS)")
 
 
 def down(sess, a):
@@ -248,8 +289,12 @@ def down(sess, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["up", "train", "live", "status", "reset-demo", "pause", "down"])
+    ap.add_argument("command", choices=["up", "train", "live", "status", "reset-demo", "pause", "down",
+                                             "ses-verify", "ses-status"])
+    ap.add_argument("addresses", nargs="*", help="ses-verify: e-mail addresses to verify")
     ap.add_argument("--email", help="address for alarms and the cost alert")
+    ap.add_argument("--ses-from", dest="ses_from", default=None,
+                    help="up: verified SES sender of the step-up code e-mails (kept from the last deploy if omitted)")
     ap.add_argument("--region", default="eu-north-1", help="AWS projects on the Free plan allow only their own region")
     ap.add_argument("--yes", action="store_true", help="down: do not ask")
     a = ap.parse_args()

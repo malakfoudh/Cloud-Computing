@@ -4,7 +4,7 @@ Serves the demo page and the decision API (same code as lambda_fn/handler.py and
   GET /            demo page            GET /health         load balancer health check
   POST /login-risk, /login-failed, /mfa-verified           see handler.py
   GET /site        sign-up and login demo site (HTTPS through CloudFront, so the browser may share its location)
-  POST /site/signup, /site/login, /site/mfa                accounts in DynamoDB, see accounts.py
+  POST /site/signup, /site/login, /site/mfa                accounts in Cognito, step-up code by SES, see accounts.py
 Each answer carries served_by / zone, so load balancing is visible in the demo.
 """
 import datetime
@@ -133,11 +133,16 @@ def site_signup(body, headers, peer):
     username = accounts.normalize_username(body.get("username"))
     if not username:
         return 400, {"error": "username must have 3-32 characters: a-z, 0-9, _ . -"}
+    email = accounts.normalize_email(body.get("email"))
+    if not email:
+        return 400, {"error": "enter a valid e-mail address: the step-up code is sent there"}
     problem = accounts.password_problem(body.get("password"))
     if problem:
         return 400, {"error": problem}
-    if not accounts.create(username, body["password"]):
-        return 409, {"error": "this username is taken"}
+    try:
+        accounts.signup(username, email, body["password"])
+    except accounts.AccountError as e:
+        return e.status, {"error": str(e)}
     _log(event="signup", user=username)
     return 201, {"ok": True, "username": username}
 
@@ -149,17 +154,21 @@ def site_login(body, headers, peer):
     uid = accounts.user_id(username) if username else None
     if uid:
         lock = handler.lock_status(uid)
-        if lock.get("locked"):  # the password is not even checked while the account is locked
+        if lock.get("locked"):  # our lock is checked before Cognito, so the password is not even tried
             _log(event="login", user=username, result="locked")
             return 423, {"decision": "BLOCK", "reasons": ["account_locked"], "locked": True,
                          "retry_after_s": lock.get("retry_after_s", 0),
                          "error": "too many wrong passwords, try again later"}
-    exists, ok = accounts.check_password(username, password)
-    if not ok:
-        failed = handler.login_failed({"user_id": uid, "ip": ctx["ip"]}) if exists else {}
-        _log(event="login", user=username, result="wrong_password")
-        return 401, {"error": BAD_LOGIN, "locked": bool(failed.get("locked")),
-                     "retry_after_s": failed.get("retry_after_s", 0)}
+    check = accounts.check_password(username, password)  # Cognito
+    if check != "ok":
+        failed = handler.login_failed({"user_id": uid, "ip": ctx["ip"]}) if check != "unknown" else {}
+        _log(event="login", user=username, result="wrong_password" if check != "cognito_locked" else "cognito_locked")
+        out = {"error": BAD_LOGIN, "locked": bool(failed.get("locked")),
+               "retry_after_s": failed.get("retry_after_s", 0)}
+        if check == "cognito_locked":  # Cognito's own temporary lockout: same page behaviour as ours
+            out.update(error="too many wrong passwords, try again later", locked=True, cognito_locked=True,
+                       retry_after_s=failed.get("retry_after_s") or 60)
+        return 401, out
     r = handler.login_risk({"user_id": uid, **{k: ctx[k] for k in (
         "ip", "asn", "country", "city", "lat", "lon", "device_type", "os", "browser")}})
     out = {k: r.get(k) for k in ("decision", "event_id", "risk", "score", "thresholds", "history_logins",
@@ -171,12 +180,24 @@ def site_login(body, headers, peer):
     if r.get("retry_after_s"):  # the account got locked between the check and the decision
         code, out["locked"], out["retry_after_s"] = 423, True, r["retry_after_s"]
     elif r["decision"] == "STEP_UP":
-        out["demo_code"] = accounts.start_mfa(username, r["event_id"])
-        out["mfa_expires_s"] = accounts.MFA_TTL_S
+        try:  # the code goes to the user's e-mail (SES) and is never part of any response
+            out["email_hint"] = accounts.start_mfa(username, r["event_id"], accounts.get_email(username) or "")
+            out["mfa_expires_s"] = accounts.MFA_TTL_S
+        except accounts.EmailNotConfigured as e:
+            _log(event="login", user=username, result="email_not_sent:" + e.reason)
+            out.pop("event_id", None)
+            out["error"] = EMAIL_ERRORS.get(e.reason, EMAIL_ERRORS["send_failed"])
+            out["email_problem"] = e.reason
+            return 503, out
     _log(event="login", user=username, result=r["decision"], reasons=out["reasons"])
     return code, out
 
 
+EMAIL_ERRORS = {
+    "not_configured": "email sending is not set up",
+    "recipient_not_verified": "we could not e-mail the code: this demo can only send to addresses verified in "
+                              "Amazon SES (sandbox). Sign up with a verified address or ask the team to verify yours.",
+    "send_failed": "we could not send the e-mail code, try again"}
 MFA_ERRORS = {"bad_code": (401, "wrong code"), "expired": (410, "the code has expired, sign in again"),
               "too_many_attempts": (429, "too many wrong codes, sign in again"),
               "no_pending": (409, "no step-up is waiting for this sign-in")}

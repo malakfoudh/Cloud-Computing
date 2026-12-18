@@ -261,6 +261,14 @@ def lambda_handler(event, context):
             _load_model()
             return _resp(200, {"ok": True, "model_load_ms": _model.get("load_ms")})
         body = json.loads(event.get("body") or "{}")
+        # Accounts of the login site ("site:...") are only reachable through /site (password + e-mailed code):
+        # the public API must not lock them, add events for them or mark their step-up as passed.
+        if route in ("POST /login-risk", "POST /login-failed") and str(body.get("user_id", "")).startswith("site:"):
+            return _resp(403, {"error": "site accounts are handled by /site"})
+        if route == "POST /mfa-verified":
+            item = _state.get_event(str(body["event_id"]))
+            if item and str(json.loads(item.get("event") or "{}").get("user_id", "")).startswith("site:"):
+                return _resp(403, {"error": "site accounts are handled by /site"})
         if route == "POST /login-risk":
             return _resp(200, login_risk(body))
         if route == "POST /login-failed":
