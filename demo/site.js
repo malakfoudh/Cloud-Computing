@@ -102,6 +102,8 @@
     $("form-login").classList.toggle("hidden", name !== "login");
     $("tab-signup").classList.toggle("active", name === "signup");
     $("tab-login").classList.toggle("active", name === "login");
+    $("tab-signup").setAttribute("aria-selected", name === "signup");
+    $("tab-login").setAttribute("aria-selected", name === "login");
   }
   $("tab-signup").onclick = () => tab("signup");
   $("tab-login").onclick = () => tab("login");
@@ -114,7 +116,8 @@
     if (status === 201) {
       say("su-msg", "Account '" + data.username + "' created. Now log in: the first login of a new account asks for a second factor.", "ok");
       $("su-pass").value = ""; $("li-user").value = data.username; $("li-pass").value = "";
-      tab("login"); $("li-pass").focus();
+      tab("login"); say("li-msg", "Account '" + data.username + "' created. Enter your password to log in.", "ok");
+      $("li-pass").focus();
     } else say("su-msg", data.error || "sign-up failed", "err");
   };
 
@@ -142,7 +145,8 @@
   };
 
   function lockScreen(seconds) {
-    $("decision").textContent = "BLOCK"; $("decision").className = "decision BLOCK";
+    $("mfa").replaceChildren();  // an older SMS box must not stay on screen while the account is locked
+    setDecision("BLOCK");
     $("meterbar").style.width = "100%"; $("meterbar").style.background = COLORS.BLOCK;
     $("riskline").textContent = "Account locked";
     $("reasons").replaceChildren(el("li", {}, REASONS.account_locked));
@@ -157,7 +161,11 @@
 
   // ---------------------------------------------------------------- result panel
   function setDecision(d) {
-    $("decision").textContent = d.replace("_", "-"); $("decision").className = "decision " + d;
+    const e = $("decision");
+    e.textContent = d.replace("_", "-");
+    e.className = "decision " + d;
+    void e.offsetWidth;  // restart the entrance animation on every new decision
+    e.classList.add("pop");
   }
 
   function showResult(r) {

@@ -2,96 +2,180 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>Risk-Adaptive Login · Sign-up and Login Demo</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d1f23; --muted:#667085; --line:#e4e7ec;
-          --allow:#0a8f3c; --step:#b86e00; --block:#c4302b; --accent:#257de0; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-  header { padding:20px 28px; background:#101828; color:#fff; }
-  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; color:#c0c6d4; font-size:13px; }
-  header a { color:#9cc4f5; }
-  main { display:grid; grid-template-columns: 380px 1fr; gap:20px; padding:20px 28px; max-width:1200px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding:16px; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
-  .card + .card { margin-top:16px; }
-  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
-  label { display:block; font-size:12px; color:var(--muted); margin-top:8px; }
-  input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; }
-  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:8px 10px; cursor:pointer; }
-  button:hover { border-color:var(--accent); }
-  button:disabled { opacity:.6; cursor:default; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; margin-top:12px; }
-  .tabs { display:flex; gap:8px; margin-bottom:6px; }
-  .tabs button { flex:1; }
-  .tabs button.active { border-color:var(--accent); box-shadow:0 0 0 2px #257de033; font-weight:600; }
-  .msg { margin-top:10px; font-size:13px; min-height:18px; }
+  :root {
+    --bg:#f5f5f7; --card:#ffffff; --ink:#1d1d1f; --muted:#6e6e73; --line:rgba(0,0,0,.08); --fill:rgba(118,118,128,.12);
+    --allow:#248a3d; --step:#c93400; --block:#d70015; --accent:#0071e3; --accent-ink:#fff;
+    --chrome:rgba(245,245,247,.72); --shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 28px rgba(0,0,0,.06);
+    --spring:cubic-bezier(.32,.72,0,1);  /* critically damped feel, fast start, soft settle */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#000; --card:#1c1c1e; --ink:#f5f5f7; --muted:#98989d; --line:rgba(255,255,255,.1); --fill:rgba(118,118,128,.24);
+            --allow:#30d158; --step:#ff9f0a; --block:#ff453a; --accent:#0a84ff; --chrome:rgba(22,22,23,.72);
+            --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 28px rgba(0,0,0,.35); }
+    .tabs::before { background:#636366 !important; }
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; font:1rem/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+         letter-spacing:-.01em; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased; }
+
+  /* translucent navigation bar: content scrolls underneath */
+  header { position:sticky; top:0; z-index:10; background:var(--chrome);
+           -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+           border-bottom:1px solid var(--line); }
+  .nav { max-width:1180px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:16px; }
+  .nav .brand { font-weight:600; font-size:1.05rem; letter-spacing:-.02em; display:flex; align-items:center; gap:10px; }
+  .nav .brand i { width:26px; height:26px; border-radius:7px; background:linear-gradient(135deg,#0a84ff,#5e5ce6);
+                  display:inline-grid; place-items:center; color:#fff; font-style:normal; font-size:.8rem; }
+  .nav a { margin-left:auto; color:var(--accent); text-decoration:none; font-size:.875rem; }
+  .nav a:hover { text-decoration:underline; }
+
+  .hero { max-width:1180px; margin:0 auto; padding:40px 24px 8px; }
+  .hero h1 { margin:0; font-size:clamp(2rem,4.4vw,3rem); line-height:1.07; letter-spacing:-.03em; font-weight:700; }
+  .hero p { margin:10px 0 0; color:var(--muted); font-size:1.06rem; max-width:62ch; letter-spacing:-.012em; }
+
+  main { display:grid; grid-template-columns:400px 1fr; gap:20px; padding:24px; max-width:1180px; margin:0 auto 48px; align-items:start; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; padding:16px; } .hero { padding:28px 16px 0; } }
+
+  .card { background:var(--card); border-radius:18px; padding:22px; box-shadow:var(--shadow); }
+  .card + .card { margin-top:20px; }
+  h2 { font-size:.8125rem; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 12px; }
+
+  /* segmented control with a sliding thumb */
+  .tabs { position:relative; display:grid; grid-template-columns:1fr 1fr; padding:2px; border-radius:10px; background:var(--fill); margin-bottom:18px; }
+  .tabs::before { content:""; position:absolute; top:2px; bottom:2px; left:2px; width:calc(50% - 2px); border-radius:8px;
+                  background:var(--card); box-shadow:0 3px 8px rgba(0,0,0,.12), 0 3px 1px rgba(0,0,0,.04);
+                  transition:transform .4s var(--spring); }
+  .tabs:has(#tab-login.active)::before { transform:translateX(100%); }
+  .tabs button { position:relative; z-index:1; background:none; border:0; border-radius:8px; padding:7px 10px; font-weight:500;
+                 color:var(--ink); font-size:.875rem; }
+  .tabs button.active { font-weight:600; }
+  .tabs button:active { opacity:.6; }
+
+  label { display:block; font-size:.8125rem; color:var(--muted); margin:14px 0 6px; }
+  input { width:100%; padding:11px 14px; border:1px solid var(--line); border-radius:12px; font:inherit; font-size:1rem;
+          background:var(--bg); color:var(--ink); transition:border-color .2s, box-shadow .2s, background .2s; }
+  input:focus { outline:none; border-color:var(--accent); background:var(--card);
+                box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  button { font:inherit; border:0; background:var(--fill); color:var(--ink); border-radius:980px; padding:10px 18px; cursor:pointer;
+           transition:transform .12s ease-out, background .2s, opacity .2s; -webkit-tap-highlight-color:transparent; }
+  button:active:not(:disabled) { transform:scale(.97); }
+  button:disabled { opacity:.45; cursor:default; }
+  button:focus-visible { outline:3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset:2px; }
+  button.primary { background:var(--accent); color:var(--accent-ink); width:100%; margin-top:20px; padding:13px 18px; font-weight:600; font-size:1rem; }
+  button.primary:hover:not(:disabled) { background:color-mix(in srgb, var(--accent) 88%, #000); }
+
+  .msg { margin-top:12px; font-size:.875rem; min-height:1.3em; }
+  .msg:not(:empty) { animation:rise .35s var(--spring); }
   .ok { color:var(--allow); } .err { color:var(--block); }
-  .decision { font-size:34px; font-weight:700; margin:0; }
-  .ALLOW { color:var(--allow); } .STEP_UP { color:var(--step); } .BLOCK { color:var(--block); }
-  .meter { height:12px; background:#eef0f3; border-radius:6px; overflow:hidden; margin:8px 0 4px; }
-  .meter div { height:100%; border-radius:6px; transition:width .4s; width:0; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  td { padding:5px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+
+  /* decision as a tinted status pill that "materializes" on change */
+  .decision { display:inline-block; font-size:clamp(1.8rem,3.6vw,2.6rem); font-weight:700; letter-spacing:-.03em; line-height:1.1;
+              margin:2px 0 0; padding:6px 18px; border-radius:16px; color:var(--muted); background:var(--fill); }
+  .decision.ALLOW { color:var(--allow); background:color-mix(in srgb, var(--allow) 13%, transparent); }
+  .decision.STEP_UP { color:var(--step); background:color-mix(in srgb, var(--step) 13%, transparent); }
+  .decision.BLOCK { color:var(--block); background:color-mix(in srgb, var(--block) 13%, transparent); }
+  .decision.pop { animation:pop .5s var(--spring); }
+  .meter { height:8px; background:var(--fill); border-radius:99px; overflow:hidden; margin:18px 0 8px; }
+  .meter div { height:100%; border-radius:99px; width:0; transition:width .7s var(--spring), background .3s; }
+  #riskline { font-variant-numeric:tabular-nums; }
+
+  table { width:100%; border-collapse:collapse; font-size:.875rem; }
+  td { padding:8px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr:last-child td { border-bottom:0; }
   td.num { text-align:right; font-variant-numeric:tabular-nums; }
   td.k { color:var(--muted); width:42%; }
   td.v { word-break:break-all; }
-  .bar { height:8px; border-radius:4px; display:inline-block; vertical-align:middle; }
-  .row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  @media (max-width: 700px) { .row { grid-template-columns:1fr; } }
+  .bar { height:6px; border-radius:99px; display:inline-block; vertical-align:middle; transition:width .6s var(--spring); }
+
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width:700px) { .row { grid-template-columns:1fr; } }
   .row .card + .card { margin-top:0; }
-  .muted { color:var(--muted); font-size:12px; }
-  ul.reasons { margin:8px 0 0; padding-left:20px; }
-  ul.reasons li { margin:3px 0; }
-  .sms { margin-top:12px; padding:12px; background:#fff8ec; border:1px dashed var(--step); border-radius:8px; }
-  .sms .code { font-size:26px; font-weight:700; letter-spacing:.2em; color:var(--step); }
-  .mfa-row { display:flex; gap:8px; margin-top:8px; }
-  .mfa-row input { flex:1; letter-spacing:.2em; }
+  .muted { color:var(--muted); font-size:.8125rem; line-height:1.45; }
+  .note { margin-top:14px; padding:10px 12px; border-radius:12px; background:var(--fill); }
+
+  ul.reasons { list-style:none; margin:14px 0 0; padding:0; }
+  ul.reasons li { position:relative; margin:8px 0; padding-left:22px; animation:rise .4s var(--spring) both; }
+  ul.reasons li::before { content:""; position:absolute; left:4px; top:.55em; width:8px; height:8px; border-radius:50%; background:currentColor; opacity:.35; }
+  ul.reasons li:nth-child(2) { animation-delay:.04s; } ul.reasons li:nth-child(3) { animation-delay:.08s; }
+
+  .sms { margin-top:18px; padding:18px; border-radius:16px; background:color-mix(in srgb, var(--step) 10%, var(--card));
+         border:1px solid color-mix(in srgb, var(--step) 30%, transparent); animation:rise .45s var(--spring); }
+  .sms .code { font-size:2rem; font-weight:700; letter-spacing:.24em; color:var(--step); font-variant-numeric:tabular-nums; margin:4px 0; }
+  .mfa-row { display:flex; gap:10px; margin-top:12px; }
+  .mfa-row input { flex:1; letter-spacing:.3em; font-variant-numeric:tabular-nums; }
+  .mfa-row button { background:var(--accent); color:var(--accent-ink); font-weight:600; }
+  #lock:not(:empty) { font-variant-numeric:tabular-nums; font-weight:600; }
   .hidden { display:none; }
+  form:not(.hidden) { animation:fade .3s ease; }
+
+  @keyframes rise { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  @keyframes fade { from { opacity:0; } to { opacity:1; } }
+  @keyframes pop { 0% { opacity:0; transform:scale(.92); filter:blur(4px); } 100% { opacity:1; transform:none; filter:none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+    .msg:not(:empty), .decision.pop, ul.reasons li, .sms { animation:fade .2s ease !important; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    header { background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none; }
+  }
+  @media (prefers-contrast: more) {
+    .card { border:1px solid var(--ink); box-shadow:none; } input { border-color:var(--ink); }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Sign-up and Login Demo</h1>
-  <p>Try the risk-adaptive system with a real account · the location, browser and system come from your device, the time and network from the server · <a href="/">scenario demo</a></p>
+  <div class="nav">
+    <span class="brand"><i aria-hidden="true">RA</i>Risk-Adaptive Login</span>
+    <a href="/">Scenario demo →</a>
+  </div>
 </header>
+<div class="hero">
+  <h1>Sign up. Log in. See the risk.</h1>
+  <p>Try the risk-adaptive system with a real account. Your location, browser and system come from your device; the time and network come from the server.</p>
+</div>
 <main>
   <section>
     <div class="card">
-      <div class="tabs">
-        <button id="tab-signup" type="button">Sign up</button>
-        <button id="tab-login" type="button" class="active">Log in</button>
+      <div class="tabs" role="tablist">
+        <button id="tab-signup" type="button" role="tab">Sign up</button>
+        <button id="tab-login" type="button" role="tab" class="active">Log in</button>
       </div>
       <form id="form-signup" class="hidden" autocomplete="off">
-        <label for="su-user">Username (3-32 characters: a-z, 0-9, _ . -)</label>
+        <label for="su-user">Username (3–32 characters: a-z, 0-9, _ . -)</label>
         <input id="su-user" maxlength="32" autocomplete="username" required>
         <label for="su-pass">Password (at least 8 characters)</label>
         <input id="su-pass" type="password" maxlength="128" autocomplete="new-password" required>
         <button class="primary" type="submit">Create account</button>
-        <div class="msg" id="su-msg"></div>
+        <div class="msg" id="su-msg" role="status"></div>
       </form>
       <form id="form-login" autocomplete="off">
         <label for="li-user">Username</label>
         <input id="li-user" maxlength="32" autocomplete="username" required>
         <label for="li-pass">Password</label>
         <input id="li-pass" type="password" maxlength="128" autocomplete="current-password" required>
-        <button class="primary" type="submit" id="li-btn">Log in → evaluate risk</button>
-        <div class="msg" id="li-msg"></div>
+        <button class="primary" type="submit" id="li-btn">Log in and evaluate risk</button>
+        <div class="msg" id="li-msg" role="status"></div>
       </form>
-      <div class="muted" style="margin-top:8px">A brand-new account always gets a second-factor check on its first login.
+      <div class="muted note">A brand-new account always gets a second-factor check on its first login.
         This is a demo: do not use a real password.</div>
     </div>
     <div class="card">
-      <h2>What we send (from your device)</h2>
+      <h2>What we send from your device</h2>
       <table id="sent"></table>
-      <div class="muted" id="geo-status" style="margin-top:8px"></div>
-      <div class="muted">The time, IP address, network (ASN), country and city are <b>not</b> sent by the page: the server reads them itself.</div>
+      <div class="muted" id="geo-status" style="margin-top:10px"></div>
+      <div class="muted" style="margin-top:6px">The time, IP address, network (ASN), country and city are <b>not</b> sent by the page: the server reads them itself.</div>
     </div>
   </section>
   <section>
-    <div class="card" id="result-card">
+    <div class="card" id="result-card" aria-live="polite">
       <h2>Access decision</h2>
       <p class="decision" id="decision">—</p>
       <div class="meter"><div id="meterbar"></div></div>
@@ -100,12 +184,12 @@
       <div id="lock" class="msg err"></div>
       <div id="mfa"></div>
     </div>
-    <div class="row" id="details" style="margin-top:16px">
+    <div class="row" id="details" style="margin-top:20px">
       <div class="card"><h2>Captured by the server</h2><table id="srv"></table>
-        <div class="muted" id="perf"></div></div>
+        <div class="muted" id="perf" style="margin-top:8px"></div></div>
       <div class="card"><h2>Behaviour signals</h2><table id="feat"></table>
-        <div class="muted">log-likelihood ratio: &gt;0 unusual for this user, &lt;0 habitual</div>
-        <table id="ctx" style="margin-top:10px"></table></div>
+        <div class="muted" style="margin-top:8px">log-likelihood ratio: &gt;0 unusual for this user, &lt;0 habitual</div>
+        <table id="ctx" style="margin-top:12px"></table></div>
     </div>
   </section>
 </main>
