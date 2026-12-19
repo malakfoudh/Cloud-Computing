@@ -821,14 +821,22 @@ def build(results, out_path):
     def timing(m):
         return m["engine"]["score_time_s"] + m["timing"]["train_s"]
 
+    def rates(v):
+        # from the counts, not the stored 4-decimal rates: 37/43 = 86.05% must print 86.0, not round(0.8605) = 86.1
+        if all(v.get(k) is not None for k in ("TP", "FN", "FP", "TN")):
+            return v["TP"] / max(v["TP"] + v["FN"], 1), v["FP"] / max(v["FP"] + v["TN"], 1)
+        return v["detection_rate"], v["false_challenge_rate"]
+
     def row(name, m, v, kind):
         t = {"base": m["engine"]["baseline_time_s"], "model": timing(m)}.get(kind)
         tt, cc = ("–", "–") if t is None else (f"{t:.2f}", f"{1e4 * hour * t / 3600:.1f}")
-        return [name, pct(v["detection_rate"]), pct(v["false_challenge_rate"], 2), num(v["f1"]), tt, cc]
+        det, fcr = rates(v)
+        return [name, pct(det), pct(fcr, 2), num(v["f1"]), tt, cc]
 
     def diff(name, b, p):
-        return [name, f"{100 * (p['detection_rate'] - b['detection_rate']):+.1f}",
-                f"{100 * (p['false_challenge_rate'] - b['false_challenge_rate']):+.2f}", f"{p['f1'] - b['f1']:+.3f}".replace("-0.000", "0.000").replace("+0.000", "0.000"), "", ""]
+        (bd, bf), (pd_, pf) = rates(b), rates(p)
+        return [name, f"{100 * (pd_ - bd):+.1f}",
+                f"{100 * (pf - bf):+.2f}", f"{p['f1'] - b['f1']:+.3f}".replace("-0.000", "0.000").replace("+0.000", "0.000"), "", ""]
     for tr in T[4]._tbl.tr_lst:  # the template table has 5 columns; add a 6th
         if len(tr.tc_lst) < 6:
             tr.append(deepcopy(tr.tc_lst[-1]))
