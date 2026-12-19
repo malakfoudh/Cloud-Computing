@@ -24,7 +24,6 @@ from sklearn.metrics import roc_auc_score
 
 from rba.experiments import pick_threshold
 
-DEFAULT_RUNS = "/private/tmp/claude-503/s/213242745557/scratchpad/exp"
 DEPLOYED = "Proposed (model + rules)"
 MODEL_ONLY = "Proposed model only (no rules)"
 BASELINE = "Baseline (static rules)"
@@ -131,7 +130,7 @@ def breakdown(m):
 def main():
     warnings.filterwarnings("ignore")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("runs", nargs="?", default=DEFAULT_RUNS,
+    ap.add_argument("runs",
                     help="folder with base_gen, base_pub, var_gen, var_pub")
     ap.add_argument("--out", default="results/experiments/ip_known_asn.json")
     a = ap.parse_args()

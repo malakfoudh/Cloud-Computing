@@ -1,6 +1,6 @@
 # Talk and live demo script (10 min + 5 min questions) - CS489 Phase 2
 
-Every team member presents one part and must be able to explain it (Table V of the report).
+Every team member presents one part and must be able to explain it (Table X of the report).
 
 ## Before the session (30 min earlier)
 1. `aws login --profile rba --region eu-north-1`
@@ -26,9 +26,9 @@ What to say on each slide is in the speaker notes of `presentation/CS489_Phase2_
 | 10 | Malak | Deployment | 0:20 | 4:25 |
 | 11 | Malak | **Live demo** | 2:00 | 6:25 |
 | 12 to 13 | Mohamed | Security, scaling and monitoring | 0:50 | 7:15 |
-| 14 to 17 | Omar | Setup, results, discussion and limits | 1:55 | 9:10 |
-| 18 | Malak | Conclusion | 0:30 | 9:40 |
-| 19 | - | References: do not read them | | |
+| 14 to 18 | Omar | Setup, results, a change we tested and did not adopt, discussion and limits | 2:10 | 9:25 |
+| 19 | Malak | Conclusion | 0:30 | 9:55 |
+| 20 | - | References: do not read them | | |
 
 ## The live demo (slide 11, 2 minutes)
 Open both pages in browser tabs before the talk. Choose a scenario, then press **Sign in**.
@@ -44,6 +44,8 @@ Open both pages in browser tabs before the talk. Choose a scenario, then press *
 
 If the e-mail does not arrive in 20 seconds, go on: the picture on slide 11 shows the same step.
 
+Slide 17 is new: keep it to about 15 seconds. If you are late, say in one sentence that we tested one more change and did not adopt it, and go on.
+
 ## Only if the instructor asks (questions time)
 * **S3 bucket**: `raw/`, `processed/`, `results/`. Two datasets, prepared on EC2.
 * **IAM roles**: each part has its own role with only the rights it needs.
@@ -52,6 +54,9 @@ If the e-mail does not arrive in 20 seconds, go on: the picture on slide 11 show
 * **Impossible travel**: in Chrome DevTools, Sensors, choose a far-away place and log in: STEP_UP, reason `impossible travel`. **Do not enter these codes**: a code teaches the account the new device or place.
 * **Lockout**: type 5 wrong passwords: locked for 5 minutes, with a countdown. Do this last.
 * **What each rule catches**: on our data new country flags 211 thieves and 140 real logins, new device 163 and 185, impossible travel 51 and 427 (Table V of the report).
+* **Why are the public results for returning users?** The first login of an account has no history, so every policy asks for a code there (12 takeovers and 23,617 real logins in the public test). That is a fixed rule, not a detection, so it cannot separate the methods. For returning users: ours caught 37 of 43 takeovers, the baseline 36 of 43 (p = 1.00, not significant). With first logins: 49 and 48 of 55.
+* **Why were real users asked?** Table VI of the report. On the public data 24,681 of the 39,891 questions to returning users came from a changed behaviour (new device 24,294) and 15,210 did not: a new IP address on a known network (11,383) or a new network (3,750). On our data: 742 changed and 204 not.
+* **Did you try to fix that?** Slide 17: a new IP on a known network counted as normal. It helped on public validation data (25,842 to 20,332 questions) but was slightly worse on our data (399 to 420), so by the rule we fixed before, we did not adopt it. Result file: `results/experiments/ip_known_asn.json`.
 * **Dashboard**: CloudWatch `rba-dashboard`. In our test 2 servers became 4.
 
 Good to know:

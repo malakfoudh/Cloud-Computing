@@ -556,7 +556,9 @@ def build(results, out_path):
         "scaling as well as its detection."))
     p = para_after(p, (
         "Two 2026 papers are close to ours. Sasikumar and Nagarajan [10] combine several classifiers with fuzzy logic and report "
-        "98.7% F1. Ombiro [11], a preprint, uses a 1.1% sample of the same public dataset and shows that no scorer is "
+        "98.7% F1 on the same public dataset [7]. Their metrics are averaged over both classes (macro), the split is random rather than by date, "
+        "and the number of takeovers in the test set is not given, so their figures cannot be compared directly with ours, which are for the "
+        "takeover class alone on a split by date. Ombiro [11], a preprint, uses a 1.1% sample of the same public dataset and shows that no scorer is "
         "best against every attacker, and that keeping the number of challenges fixed does not by itself give security. We "
         "therefore report detection and false challenges together, with confidence intervals."))
     para_after(p, (
@@ -1141,7 +1143,10 @@ def build(results, out_path):
           f"significantly different ({vkp['TP']} against {vkb['TP']} of {k_ato}, McNemar p {pval(p_known)}); "
           f"the model alone challenged {pct(vkm['false_challenge_rate'])}% of their legitimate logins against {pct(vkb['false_challenge_rate'])}% for the baseline, "
           f"and the deployed policy {pct(vkp['false_challenge_rate'])}%"
-          + (", so on the public data the hard rules add most of the extra friction. " if claims["the rules add more false challenges than the model's gap to the baseline (public, returning users)"]
+          + (". The deployed policy challenges every login the baseline challenges (a new device or country) and, on top, the logins "
+             "the model flags for a new IP address or network (Table VI); next to the model alone, the rules add the new-device challenges back. "
+             if vfb["policies"][PROP]["changed"] == vfb["policies"][BASE]["flagged"] and vfb["policies"][BASE]["unchanged"] == 0
+             and claims["the rules add more false challenges than the model's gap to the baseline (public, returning users)"]
              else ". ")
           + "The public data has no coordinates, so impossible travel cannot be tested there."), like=p)
     if IPX:
