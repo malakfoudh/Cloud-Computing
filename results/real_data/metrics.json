@@ -4574,5 +4574,69 @@
         "challenge_rate": 1.0
       }
     }
+  },
+  "false_challenge_breakdown": {
+    "returning_real_logins": 95708,
+    "real_logins": 119325,
+    "city_available": true,
+    "policies": {
+      "Baseline (static rules)": {
+        "flagged": 24681,
+        "takeovers_caught": 48,
+        "changed": 24681,
+        "changed_reasons": {
+          "new_country": 724,
+          "new_device": 24294,
+          "impossible_travel": 0
+        },
+        "unchanged": 0,
+        "unchanged_categories": {
+          "new_network": 0,
+          "new_ip": 0,
+          "new_city": 0,
+          "unusual_hour": 0,
+          "shared_or_failed": 0,
+          "nothing_new": 0
+        }
+      },
+      "Proposed model only (no rules)": {
+        "flagged": 27127,
+        "takeovers_caught": 49,
+        "changed": 11924,
+        "changed_reasons": {
+          "new_country": 716,
+          "new_device": 11544,
+          "impossible_travel": 0
+        },
+        "unchanged": 15203,
+        "unchanged_categories": {
+          "new_network": 3750,
+          "new_ip": 11382,
+          "new_city": 0,
+          "unusual_hour": 8,
+          "shared_or_failed": 63,
+          "nothing_new": 0
+        }
+      },
+      "Proposed (model + rules)": {
+        "flagged": 39891,
+        "takeovers_caught": 49,
+        "changed": 24681,
+        "changed_reasons": {
+          "new_country": 724,
+          "new_device": 24294,
+          "impossible_travel": 0
+        },
+        "unchanged": 15210,
+        "unchanged_categories": {
+          "new_network": 3750,
+          "new_ip": 11383,
+          "new_city": 0,
+          "unusual_hour": 8,
+          "shared_or_failed": 68,
+          "nothing_new": 1
+        }
+      }
+    }
   }
 }

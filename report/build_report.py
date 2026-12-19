@@ -401,6 +401,32 @@ def build(results, out_path):
             V["rule_stats"]["rule_impossible_travel"] == {"takeovers": 0, "legit": 0}
     claims["seed-42 row of seed_summary equals the main run"] = abs(seed_runs[0]["proposed_detection"] - gp["detection_rate"]) < 1e-4 \
         and abs(seed_runs[0]["proposed_fcr"] - gp["false_challenge_rate"]) < 1e-4 and seed_runs[0]["seed"] == cfg["seed"]
+    # ---- why real returning users were challenged (behaviour changed or not) ----
+    for name_, m_ in (("metrics.json", G), ("real_data/metrics.json", V)):
+        assert "false_challenge_breakdown" in m_, f"{name_} has no false_challenge_breakdown: run python -m rba.add_fc_breakdown"
+    gfb, vfb = G["false_challenge_breakdown"], V["false_challenge_breakdown"]
+    UNCH = ["new_network", "new_ip", "new_city", "unusual_hour", "shared_or_failed", "nothing_new"]
+    UNCH_TXT = {"new_network": "a new network", "new_ip": "a new IP address on a known network", "new_city": "a new city",
+                "unusual_hour": "an unusual hour", "shared_or_failed": "an IP shared with other accounts or recent failed passwords",
+                "nothing_new": "nothing new"}
+    fbp = lambda fb, k: fb["policies"][k]  # noqa: E731
+    dom = {(n_, k): max(UNCH, key=lambda c: fbp(fb, k)["unchanged_categories"][c] or 0)
+           for n_, fb in (("pub", vfb), ("gen", gfb)) for k in (MO, PROP)}
+    claims["the baseline flags only logins with changed behaviour, by construction (both datasets)"] = all(
+        fbp(fb, BASE)["unchanged"] == 0 for fb in (vfb, gfb))
+    claims["a new network or a new IP address is the largest unchanged cause (both datasets, model only and deployed)"] = all(
+        d in ("new_network", "new_ip") for d in dom.values())
+    claims["the new-city row is empty: a new city always comes with a new IP or network (both datasets)"] = all(
+        (fbp(fb, k)["unchanged_categories"]["new_city"] or 0) == 0 for fb in (vfb, gfb) for k in (MO, PROP))
+    claims["the rules add (almost) no unchanged logins to the model's (at most 10 on each dataset)"] = all(
+        0 <= fbp(fb, PROP)["unchanged"] - fbp(fb, MO)["unchanged"] <= 10 for fb in (vfb, gfb))
+    claims["the rules add only lockout logins to the model's unchanged ones (both datasets)"] = \
+        fbp(vfb, PROP)["unchanged"] - fbp(vfb, MO)["unchanged"] <= V["rule_stats"]["locked"]["legit"] and \
+        fbp(gfb, PROP)["unchanged"] - fbp(gfb, MO)["unchanged"] <= G["rule_stats"]["locked"]["legit"]
+    claims["the false challenges in the breakdown equal those of Table III's returning users (public)"] = all(
+        fbp(vfb, k)["flagged"] == vk[k]["FP"] for k in (BASE, MO, PROP))
+    claims["generated model-alone count in the old cause list equals the unchanged count of the breakdown"] = \
+        gc["model_only"] == fbp(gfb, PROP)["unchanged"]
     for text, ok in claims.items():
         if not ok:
             warn("interpretation no longer matches the numbers: " + text)
@@ -903,6 +929,46 @@ def build(results, out_path):
         like=body_like)
     spacer, t_rules = numbered_table(txt, "Each Rule on Its Own (Test Period)",
                                      ["Rule", "Gen.: caught", "Gen.: false ch.", "Public: caught", "Public: false ch."], rows_rules, [1.1, 0.7, 0.8, 0.7, 0.8])
+
+    # --- why real returning users were challenged
+    def fcell(fb, k, v):
+        d = 1 if fb is vfb else 2  # generated rates are small: two decimals
+        return "n/a" if v is None else f"{v:,} ({pct(v / fb['returning_real_logins'], d)}%)"
+
+    def fc_rows():
+        ind = "\u00a0\u00a0"
+        spec = [("Behaviour changed", lambda r: r["changed"])]
+        spec += [(ind + n_, (lambda r, c=c: r["changed_reasons"][c]))
+                 for n_, c in (("new country", "new_country"), ("new device", "new_device"), ("impossible travel", "impossible_travel"))]
+        spec += [("Behaviour unchanged", lambda r: r["unchanged"])]
+        spec += [(ind + n_, (lambda r, c=c: r["unchanged_categories"][c]))
+                 for n_, c in (("new network", "new_network"), ("new IP, known network", "new_ip"), ("new city", "new_city"),
+                               ("unusual hour", "unusual_hour"), ("shared IP / failed logins", "shared_or_failed"),
+                               ("nothing new", "nothing_new"))]
+        spec += [("All false challenges", lambda r: r["flagged"])]
+        return [[lbl] + [fcell(fb, k, f(fbp(fb, k))) for fb in (vfb, gfb) for k in (MO, PROP)] for lbl, f in spec]
+    v_b, g_b = fbp(vfb, BASE), fbp(gfb, BASE)
+    v_m, v_d, g_m, g_d = fbp(vfb, MO), fbp(vfb, PROP), fbp(gfb, MO), fbp(gfb, PROP)
+    dname = lambda k, n_: UNCH_TXT[dom[(n_, k)]]  # noqa: E731
+    txt = para_after(spacer, (
+        f"*Why real users were challenged.* The false-challenge rate stays the main measure; Table {roman(tno[0])} explains it. It takes the legitimate logins of returning users "
+        f"({vfb['returning_real_logins']:,} public, {gfb['returning_real_logins']:,} generated) that were challenged and asks if the user's behaviour had changed: a new country, "
+        "a new device or impossible travel. Asking for MFA on such a login is reasonable, though it is still extra work for the user. The other challenges are split by what was unusual for that user at that moment, "
+        "and each login is counted once, in the first group that fits (top to bottom). One login can have several reasons for a change, so the three rows under 'changed' "
+        f"can add up to more than their total. The baseline challenges only logins with a change, by construction ({v_b['flagged']:,} public, {g_b['flagged']:,} generated); "
+        f"Table {t_counts} gives the takeovers each policy caught. "
+        f"On the public data the deployed policy challenged {v_d['flagged']:,} returning real logins ({pct(v_d['flagged'] / vfb['returning_real_logins'])}%): "
+        f"{v_d['changed']:,} with changed behaviour and {v_d['unchanged']:,} without. The model alone challenged {v_m['unchanged']:,} logins without a change, "
+        f"mostly for {dname(MO, 'pub')} ({v_m['unchanged_categories'][dom[('pub', MO)]]:,}); the rules add only {v_d['unchanged'] - v_m['unchanged']} such logins, which come from the lockout. "
+        f"On the generated data the deployed policy challenged {g_d['flagged']:,} ({pct(g_d['flagged'] / gfb['returning_real_logins'], 2)}%): {g_d['changed']:,} with a change "
+        f"({g_d['changed_reasons']['impossible_travel']:,} of them impossible travel) and {g_d['unchanged']:,} without, mostly for {dname(PROP, 'gen')} "
+        f"({g_d['unchanged_categories'][dom[('gen', PROP)]]:,}); these are the logins the list above attributes to the model alone. "
+        "A new city never decides a challenge, because a login from a new city nearly always also comes from a new IP address or network, which are counted first."), like=body_like)
+    spacer, t_why = numbered_table(txt, "Why Real Users Were Challenged (Returning Users, Test Period)",
+                                   ["Reason", "Public: model only", "Public: deployed", "Generated: model only", "Generated: deployed"],
+                                   fc_rows(), [1.2, 0.55, 0.55, 0.55, 0.55])
+    if t_rules != "V":
+        warn(f"the Methodology text says the rules table is Table V but it is Table {t_rules}")
 
     # --- parts of the score
     unc_higher = vA[UNC]["auc"] > vA[MODEL]["auc"]

@@ -33,6 +33,7 @@ LOWFRIC = "Proposed, low-friction (model + rules)"
 MODEL_ONLY = "Proposed model only (no rules)"
 MODEL_ONLY_LF = "Proposed model only, low-friction (no rules)"
 RULES_ONLY = "Rules only"
+SIGNAL_COLS = ["new_asn", "new_ip", "new_city", "new_hour", "ip_shared", "recent_fails"]
 RULE_COLS = ["rule_new_user", "rule_impossible_travel", "rule_new_country", "rule_new_device", "locked"]
 VARIANTS = {
     "UBA only (unsupervised)": "uba",
@@ -203,6 +204,55 @@ def by_history(test, flags_by_key):
         out[key] = {"known_user": mk, "first_login": metrics(flag[~known], y[~known])}
     return out
 
+CHANGED_REASONS = ["new_country", "new_device", "impossible_travel"]
+UNCHANGED_CATS = ["new_network", "new_ip", "new_city", "unusual_hour", "shared_or_failed", "nothing_new"]
+
+
+def false_challenge_breakdown(test, flags_by_key):
+    """Why were real returning users challenged? One count per policy.
+
+    Looks at real (is_ato == 0) logins of returning users (history > 0) that the policy flagged.
+      changed    the user's behaviour changed: new country, new device or impossible travel
+                 (any of the three; `reasons` counts each one, a login can have several)
+      unchanged  none of the three; split by what WAS unusual, first match wins, so they add up:
+                 new_network (ASN never seen) > new_ip (IP never seen, ASN seen) >
+                 new_city (city never seen, IP and ASN seen) > unusual_hour (hour_bin never seen) >
+                 shared_or_failed (IP used by 2+ accounts in the last hour, or a failed password
+                 on the account in the last hour) > nothing_new (flagged on the weights alone)
+    The "seen" columns come from the user's profile at scoring time (see engine.run_stream).
+    A policy that has no flagged login in a group gets zeros. If the dataset has no city
+    (every value missing), new_city is None (not available).
+    """
+    real = test.is_ato.values == 0
+    ret = real & (test.history.values > 0)
+    chg = {r: test["rule_" + r].values == 1 for r in CHANGED_REASONS}
+    changed = chg["new_country"] | chg["new_device"] | chg["impossible_travel"]
+    has_city = bool(test.new_city.sum() > 0)
+    cat, taken = {}, np.zeros(len(test), bool)
+    for name, col in (("new_network", test.new_asn.values == 1),
+                      ("new_ip", test.new_ip.values == 1),
+                      ("new_city", test.new_city.values == 1),
+                      ("unusual_hour", test.new_hour.values == 1),
+                      ("shared_or_failed", (test.ip_shared.values == 1) | (test.recent_fails.values == 1)),
+                      ("nothing_new", np.ones(len(test), bool))):
+        cat[name] = col & ~taken
+        taken |= col
+    out = {"returning_real_logins": int(ret.sum()), "real_logins": int(real.sum()),
+           "city_available": has_city, "policies": {}}
+    for key, flag in flags_by_key.items():
+        f = np.asarray(flag).astype(bool) & ret
+        ato_caught = int((np.asarray(flag).astype(bool) & (test.is_ato.values == 1)).sum())
+        row = {"flagged": int(f.sum()), "takeovers_caught": ato_caught,
+               "changed": int((f & changed).sum()),
+               "changed_reasons": {r: int((f & chg[r]).sum()) for r in CHANGED_REASONS},
+               "unchanged": int((f & ~changed).sum()),
+               "unchanged_categories": {c: (int((f & ~changed & m).sum()) if has_city or c != "new_city" else None)
+                                        for c, m in cat.items()}}
+        assert row["changed"] + row["unchanged"] == row["flagged"]
+        assert sum(v or 0 for v in row["unchanged_categories"].values()) == row["unchanged"], key
+        out["policies"][key] = row
+    return out
+
 
 def evaluate(res, latency_us):
     val = res[res.split == "val"]
@@ -321,6 +371,9 @@ def evaluate(res, latency_us):
     out["uncertainty"] = uncertainty(test, flags["iso_fcr"])
     out["uncertainty_model_only"] = uncertainty(test, flags["iso_fcr_model_only"])
     out["by_history"] = by_history(test, policy_flags(test, out))
+    pf = policy_flags(test, out)
+    out["false_challenge_breakdown"] = false_challenge_breakdown(
+        test, {k: pf[k] for k in (BASELINE, MODEL_ONLY, PROPOSED)})
 
     # ---- why legit users get challenged ----
     legit = test[test.is_ato == 0]
@@ -428,7 +481,7 @@ def main():
     io_utils.write_json(results, io_utils.join(a.out, "metrics.json"))
     keep = ["event_id", "ts", "user_id", "split", "is_ato", "attack_type", "history",
             "baseline_flag", "baseline_strict_flag", "uba", "unsupervised", "learned",
-            "learned_unconstrained"] + RULE_COLS + ["rule_flag"]
+            "learned_unconstrained"] + RULE_COLS + ["rule_flag"] + SIGNAL_COLS
     io_utils.write_csv(res[keep], io_utils.join(a.out, "scored_logins.csv.gz"))
     # model artefacts for the online Lambda risk engine
     cfg = json.loads(json.dumps(scoring.DEFAULT_CONFIG))

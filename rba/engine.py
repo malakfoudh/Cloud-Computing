@@ -31,11 +31,12 @@ def run_stream(df, cfg=scoring.DEFAULT_CONFIG):
     lock_fails = {}      # user -> deque[ts] failures counted towards the lock
     locked_until = {}    # user -> ts until which the account is locked
     n_locks = 0
+    seen_city = {}       # user -> set of cities of verified logins (city is not a profile feature)
     out = []
     score_time = 0.0
     base_time = 0.0
     cols = ["event_id", "ts", "user_id", "ip", "lat", "lon", "success", "is_ato",
-            "attack_type", "split"] + feats
+            "attack_type", "split", "city"] + feats
     for row in df[cols].itertuples(index=False, name=None):
         ev = dict(zip(cols, row))
         ts, uid = ev["ts"], ev["user_id"]
@@ -78,6 +79,13 @@ def run_stream(df, cfg=scoring.DEFAULT_CONFIG):
         base_time += time.perf_counter() - t1
 
         c = detail["context"]
+        # what was unusual about this login, read from the profile BEFORE it learns from the event
+        # (first logins have nothing to compare with, so these stay 0 for them)
+        known = prof["n"] > 0
+        pc = prof["counts"]
+        city = ev["city"]
+        cities = seen_city.get(uid, ())
+        city_known = isinstance(city, str) and city not in ("", "-")
         # hard rules: the very function the live handler applies on top of the model
         _, reasons = scoring.apply_rules("ALLOW", ev, prof, c)
         locked = ts < locked_until.get(uid, 0)
@@ -95,6 +103,12 @@ def run_stream(df, cfg=scoring.DEFAULT_CONFIG):
             "locked": int(locked),
             "rule_flag": int(r_new_user or r_travel or r_country or r_device or locked),
             "baseline_strict_flag": int(scoring.baseline_rule_strict(ev, prof)),
+            "new_asn": int(known and ev["asn"] not in pc.get("asn", {})),
+            "new_ip": int(known and ev["ip"] not in pc.get("ip", {})),
+            "new_city": int(known and city_known and city not in cities),
+            "new_hour": int(known and ev["hour_bin"] not in pc.get("hour_bin", {})),
+            "ip_shared": int(c["ip_fanout"] > 0),          # >= 2 accounts on this IP in the last hour
+            "recent_fails": int(c["failed_attempts"] > 0),  # >= 1 failed password on this account in the last hour
             "uba": detail["uba"],
             "travel": c["impossible_travel"],
             "fanout": c["ip_fanout"],
@@ -107,6 +121,8 @@ def run_stream(df, cfg=scoring.DEFAULT_CONFIG):
         scoring.update_global(gstats, ev, cfg)
         if not ev["is_ato"]:
             scoring.update_profile(prof, ev, cfg)
+            if city_known:
+                seen_city.setdefault(uid, set()).add(city)
             fq.clear()  # successful verified login resets the failure counter
             if not locked:
                 lock_fails.get(uid, deque()).clear()
