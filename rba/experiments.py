@@ -419,7 +419,7 @@ def evaluate(res, latency_us):
     return out
 
 
-def scaling(df, fractions=(0.25, 0.5, 1.0)):
+def scaling(df, fractions=(0.25, 0.5, 1.0), cfg=scoring.DEFAULT_CONFIG):
     users = np.array(sorted(df.user_id.unique()))
     rng = np.random.default_rng(0)
     rng.shuffle(users)
@@ -428,7 +428,7 @@ def scaling(df, fractions=(0.25, 0.5, 1.0)):
         keep = set(users[: max(1, int(len(users) * f))])
         sub = df[df.user_id.isin(keep)]
         t = time.perf_counter()
-        res, _, _, _ = engine.run_stream(sub)
+        res, _, _, _ = engine.run_stream(sub, cfg)
         dt = time.perf_counter() - t
         rows.append({"fraction": f, "users": len(keep), "events": int(len(sub)),
                      "scored": int(len(res)), "seconds": round(dt, 3),
@@ -442,7 +442,12 @@ def main():
     ap.add_argument("--processed", default="data/processed/")
     ap.add_argument("--out", default="results/")
     ap.add_argument("--scaling", action="store_true")
+    ap.add_argument("--ip-known-asn-low-risk", action="store_true",
+                    help="experimental: IP term = 0 for a new IP on an ASN the user already uses "
+                         "(default off; saved in the model config)")
     a = ap.parse_args()
+    cfg_scoring = json.loads(json.dumps(scoring.DEFAULT_CONFIG))
+    cfg_scoring["ip_known_asn_low_risk"] = bool(a.ip_known_asn_low_risk)
 
     t_all = time.perf_counter()
     t = time.perf_counter()
@@ -451,7 +456,7 @@ def main():
     load_s = time.perf_counter() - t
 
     t = time.perf_counter()
-    res, profiles, gstats, st = engine.run_stream(df)
+    res, profiles, gstats, st = engine.run_stream(df, cfg_scoring)
     stream_s = time.perf_counter() - t
 
     t = time.perf_counter()
@@ -473,10 +478,10 @@ def main():
                          "train_s": round(train_s, 3),
                          "events": int(len(df)), "events_per_s": round(len(df) / stream_s, 1)}
     if a.scaling:
-        results["scaling"] = scaling(df)
+        results["scaling"] = scaling(df, cfg=cfg_scoring)
     results["timing"]["total_s"] = round(time.perf_counter() - t_all, 2)
     results["environment"] = envinfo.collect()
-    results["config"] = {"block_fcr": BLOCK_FCR, "seed": SEED, "scoring": scoring.DEFAULT_CONFIG}
+    results["config"] = {"block_fcr": BLOCK_FCR, "seed": SEED, "scoring": cfg_scoring}
 
     io_utils.write_json(results, io_utils.join(a.out, "metrics.json"))
     keep = ["event_id", "ts", "user_id", "split", "is_ato", "attack_type", "history",
@@ -484,7 +489,7 @@ def main():
             "learned_unconstrained"] + RULE_COLS + ["rule_flag"] + SIGNAL_COLS
     io_utils.write_csv(res[keep], io_utils.join(a.out, "scored_logins.csv.gz"))
     # model artefacts for the online Lambda risk engine
-    cfg = json.loads(json.dumps(scoring.DEFAULT_CONFIG))
+    cfg = json.loads(json.dumps(cfg_scoring))
     # the live handler applies scoring.apply_rules on top of these model thresholds
     cfg["thresholds"] = dict(results["thresholds"]["deployed"])
     cfg["context"].setdefault("lockout_failures", 5)

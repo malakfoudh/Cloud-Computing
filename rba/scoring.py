@@ -32,6 +32,14 @@ DEFAULT_CONFIG = {
     "alpha": 1.0,               # smoothing strength towards the global prior
     "term_clip": [-3.0, 6.0],   # clip each per-feature log-likelihood ratio
     "max_values_per_feature": 64,
+    # Experimental, default OFF. When True, a login from an IP this user has never used
+    # but from a network (ASN) the user already uses gets an IP term of 0 instead of the
+    # "rare value" penalty (dynamic ISP / mobile addresses change often). Logins from a
+    # known IP keep their (negative) term; a new ASN keeps its full IP term; users with no
+    # history are unaffected. The flag is part of the scoring config saved with the model
+    # (model/config.json), so the live service scores with the same definition it was
+    # trained with. A model trained with one setting must be served with the same setting.
+    "ip_known_asn_low_risk": False,
     # Zero-trust context signals (proposed approach, beyond pure UBA)
     "context": {
         "impossible_travel_kmh": 900.0,
@@ -86,8 +94,13 @@ def uba_score(event, profile, gstats, cfg=DEFAULT_CONFIG):
     lo, hi = cfg["term_clip"]
     terms = {}
     total = 0.0
+    known_asn_low_risk = cfg.get("ip_known_asn_low_risk", False)
     for feat, w in cfg["features"].items():
         t = _clip(feature_term(event[feat], feat, profile, gstats, cfg["alpha"]), lo, hi)
+        if (known_asn_low_risk and feat == "ip"
+                and event["ip"] not in profile["counts"].get("ip", {})
+                and event["asn"] in profile["counts"].get("asn", {})):
+            t = 0.0  # new IP on a network the user already uses: neutral, not rare
         terms[feat] = round(w * t, 4)
         total += w * t
     return total, terms
