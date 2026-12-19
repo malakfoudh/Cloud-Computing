@@ -1,0 +1,271 @@
+{
+ "experiment": "ip_known_asn_low_risk",
+ "environment": "local run, same code and data as the AWS run; base reproduces results/ exactly",
+ "variant": "The IP term of the learned model is 0 when the login's IP is new for the user but its network (ASN) is already known for the user. A known IP keeps its (negative) term, a new network keeps its full IP term, users with no history are unaffected. The model is retrained and all thresholds are set again on the validation split. Option: --ip-known-asn-low-risk (default off).",
+ "decision_rule": {
+  "text": "Fixed before the test split was looked at. ADOPT only if, on BOTH datasets, (1) the validation AUC of the learned model (no rules) drops by no more than 0.005, and (2) the validation false-challenge rate at the baseline's detection level (iso_detection_model_only) does not increase.",
+  "max_val_auc_drop": 0.005,
+  "fcr_must_not_increase": true
+ },
+ "datasets": {
+  "generated": {
+   "validation": {
+    "base": {
+     "auc": 0.9929,
+     "n_takeovers": 194,
+     "n_legit": 78178,
+     "baseline_detection": 0.8247,
+     "baseline_fcr": 0.0055,
+     "threshold_at_baseline_detection": 3.8883,
+     "detection_at_baseline_detection": {
+      "caught": 160,
+      "of": 194,
+      "rate": 0.8247
+     },
+     "fcr_at_baseline_detection": {
+      "count": 399,
+      "of": 78178,
+      "rate": 0.0051
+     }
+    },
+    "variant": {
+     "auc": 0.9926,
+     "n_takeovers": 194,
+     "n_legit": 78178,
+     "baseline_detection": 0.8247,
+     "baseline_fcr": 0.0055,
+     "threshold_at_baseline_detection": 4.133,
+     "detection_at_baseline_detection": {
+      "caught": 160,
+      "of": 194,
+      "rate": 0.8247
+     },
+     "fcr_at_baseline_detection": {
+      "count": 420,
+      "of": 78178,
+      "rate": 0.0054
+     }
+    },
+    "auc_change": -0.0003,
+    "auc_drop": 0.0003,
+    "auc_ok": true,
+    "fcr_change": 21,
+    "fcr_ok": false,
+    "pass": false
+   },
+   "test": {
+    "base": {
+     "auc_learned": 0.9966,
+     "deployed": {
+      "all_logins": {
+       "TP": 248,
+       "n_takeovers": 256,
+       "detection_rate": 0.9688,
+       "FP": 946,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0121
+      },
+      "returning_users": {
+       "TP": 248,
+       "n_takeovers": 256,
+       "detection_rate": 0.9688,
+       "FP": 946,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0121
+      }
+     },
+     "baseline_reference": {
+      "all_logins": {
+       "TP": 235,
+       "n_takeovers": 256,
+       "FP": 322,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0041
+      },
+      "returning_users": {
+       "TP": 235,
+       "n_takeovers": 256,
+       "FP": 322,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0041
+      }
+     }
+    },
+    "variant": {
+     "auc_learned": 0.997,
+     "deployed": {
+      "all_logins": {
+       "TP": 248,
+       "n_takeovers": 256,
+       "detection_rate": 0.9688,
+       "FP": 948,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0121
+      },
+      "returning_users": {
+       "TP": 248,
+       "n_takeovers": 256,
+       "detection_rate": 0.9688,
+       "FP": 948,
+       "n_legit": 78116,
+       "false_challenge_rate": 0.0121
+      }
+     }
+    },
+    "mcnemar_variant_vs_base_deployed": {
+     "all_takeovers": {
+      "only_base_caught": 0,
+      "only_variant_caught": 0,
+      "exact_p": 1.0
+     },
+     "returning_takeovers": {
+      "only_base_caught": 0,
+      "only_variant_caught": 0,
+      "exact_p": 1.0
+     }
+    }
+   }
+  },
+  "public": {
+   "validation": {
+    "base": {
+     "auc": 0.7728,
+     "n_takeovers": 26,
+     "n_legit": 59696,
+     "baseline_detection": 0.7308,
+     "baseline_fcr": 0.4458,
+     "threshold_at_baseline_detection": 0.1657,
+     "detection_at_baseline_detection": {
+      "caught": 22,
+      "of": 26,
+      "rate": 0.8462
+     },
+     "fcr_at_baseline_detection": {
+      "count": 25842,
+      "of": 59696,
+      "rate": 0.4329
+     }
+    },
+    "variant": {
+     "auc": 0.7884,
+     "n_takeovers": 26,
+     "n_legit": 59696,
+     "baseline_detection": 0.7308,
+     "baseline_fcr": 0.4458,
+     "threshold_at_baseline_detection": 0.1641,
+     "detection_at_baseline_detection": {
+      "caught": 21,
+      "of": 26,
+      "rate": 0.8077
+     },
+     "fcr_at_baseline_detection": {
+      "count": 20332,
+      "of": 59696,
+      "rate": 0.3406
+     }
+    },
+    "auc_change": 0.0156,
+    "auc_drop": -0.0156,
+    "auc_ok": true,
+    "fcr_change": -5510,
+    "fcr_ok": true,
+    "pass": true
+   },
+   "test": {
+    "base": {
+     "auc_learned": 0.8522,
+     "deployed": {
+      "all_logins": {
+       "TP": 49,
+       "n_takeovers": 55,
+       "detection_rate": 0.8909,
+       "FP": 63508,
+       "n_legit": 119325,
+       "false_challenge_rate": 0.5322
+      },
+      "returning_users": {
+       "TP": 37,
+       "n_takeovers": 43,
+       "detection_rate": 0.8605,
+       "FP": 39891,
+       "n_legit": 95708,
+       "false_challenge_rate": 0.4168
+      }
+     },
+     "baseline_reference": {
+      "all_logins": {
+       "TP": 48,
+       "n_takeovers": 55,
+       "FP": 48298,
+       "n_legit": 119325,
+       "false_challenge_rate": 0.4048
+      },
+      "returning_users": {
+       "TP": 36,
+       "n_takeovers": 43,
+       "FP": 24681,
+       "n_legit": 95708,
+       "false_challenge_rate": 0.2579
+      }
+     }
+    },
+    "variant": {
+     "auc_learned": 0.8991,
+     "deployed": {
+      "all_logins": {
+       "TP": 51,
+       "n_takeovers": 55,
+       "detection_rate": 0.9273,
+       "FP": 60547,
+       "n_legit": 119325,
+       "false_challenge_rate": 0.5074
+      },
+      "returning_users": {
+       "TP": 39,
+       "n_takeovers": 43,
+       "detection_rate": 0.907,
+       "FP": 36931,
+       "n_legit": 95708,
+       "false_challenge_rate": 0.3859
+      }
+     }
+    },
+    "mcnemar_variant_vs_base_deployed": {
+     "all_takeovers": {
+      "only_base_caught": 0,
+      "only_variant_caught": 2,
+      "exact_p": 0.5
+     },
+     "returning_takeovers": {
+      "only_base_caught": 0,
+      "only_variant_caught": 2,
+      "exact_p": 0.5
+     }
+    },
+    "false_challenge_breakdown": {
+     "base": {
+      "returning_real_logins": 95708,
+      "flagged": 39891,
+      "changed": 24681,
+      "unchanged": 15210,
+      "new_ip": 11383,
+      "new_network": 3750
+     },
+     "variant": {
+      "returning_real_logins": 95708,
+      "flagged": 36931,
+      "changed": 24681,
+      "unchanged": 12250,
+      "new_ip": 8199,
+      "new_network": 4006
+     }
+    }
+   }
+  }
+ },
+ "decision": "REJECT",
+ "decision_reason": {
+  "generated": "fail",
+  "public": "pass"
+ }
+}

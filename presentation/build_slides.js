@@ -313,7 +313,7 @@ s = add("Experimental Setup and Evaluation Metrics", "Every guard saw the same l
 });
 txt(s, "Accuracy is not used: almost all logins are real, so a guard that never asks would look perfect.", { x: 0.6, y: 6.35, w: 11.4, h: 0.4, italic: true, color: C.accent1 });
 
-if (!(P.TP > B.TP && P.FP > B.FP && sig.mcnemar_exact_p < 0.05)) throw new Error("slides 15 to 18 say: more takeovers caught (significant), at the price of more MFA prompts. Rewrite them for these results.");
+if (!(P.TP > B.TP && P.FP > B.FP && sig.mcnemar_exact_p < 0.05)) throw new Error("slides 15 to 19 say: more takeovers caught (significant), at the price of more MFA prompts. Rewrite them for these results.");
 s = add("Results and Comparison with the Baseline (1 of 2)", "We catch more thieves, but ask more real users", `STUDENT 3. On our generated data we caught ${P.TP} of ${nGen} thieves, the simple rules ${B.TP}. The price: we ask ${pc(P.false_challenge_rate, 2)} of real logins for a code, the simple rules ${pc(B.false_challenge_rate, 2)}. That is about ${more(P.FP, B.FP).replace("x", "")} times as many. On the public data it is ${VP.TP} against ${VB.TP} of ${nPub}, so this is a tie. Many people there log in for the first time, so there is no history to compare.`);
 barChart(s, { x: 0.5, y: 1.55, w: 6.8, h: 4.7, title: "Thief logins caught (%), higher is better", groups: ["Public data", "Our generated data"], series: POL.map(([name, k]) => ({ name, values: [r1(pubSet[k].detection_rate), r1(genSet[k].detection_rate)] })), colors: [C.accent2, C.accent6, C.accent5, C.accent1], max: 110, fmt: (v) => v.toFixed(1) });
 txt(s, "Real logins asked for a code, lower is better", { x: 7.6, y: 1.65, w: 5.2, h: 0.4, bold: true, color: C.text2 });
@@ -329,6 +329,25 @@ txt(s, `Our data: average of ${nRuns} runs (%)`, { x: 7.4, y: 1.65, w: 5.3, h: 0
 s.addTable([[h(""), ...SEEDP.map(([a]) => h(a))], ["Thieves caught", ...SEEDP.map(([, k]) => pm(seeds[k + "_detection"]))], ["Real users asked", ...SEEDP.map(([, k]) => pm(seeds[k + "_fcr"], 2))]], { ...grid, fontSize: 11, x: 7.4, y: 2.15, w: 5.3, colW: [1.3, 1.0, 1.0, 1.0, 1.0], rowH: 0.6 });
 const rs = m.rule_stats;
 txt(s, bullets([`Same thieves, all runs: only ours caught ${sig.only_proposed_caught}, only simple rules ${sig.only_baseline_caught} (${fmtP(sig.mcnemar_exact_p)}).`, `Best rule: new country, ${rs.rule_new_country.takeovers} thieves for ${rs.rule_new_country.legit} real logins.`, `Most expensive rule: impossible travel, ${rs.rule_impossible_travel.takeovers} thieves for ${rs.rule_impossible_travel.legit} real logins.`], 8), { x: 7.4, y: 4.2, w: 5.3, h: 2.3, fontSize: 15 });
+
+// a change we tested and did not adopt (results/experiments/ip_known_asn.json, from rba.summarize_ip_experiment)
+const ipx = j("experiments/ip_known_asn.json");
+if (ipx.decision !== "REJECT") throw new Error("the slide 'A change we tested and did not adopt' no longer matches results/experiments/ip_known_asn.json: decision is " + ipx.decision);
+{
+  const xp = ipx.datasets.public, xg = ipx.datasets.generated, xt = xp.test;
+  const rb = xt.base.deployed.returning_users, rv = xt.variant.deployed.returning_users, rr = xt.base.baseline_reference.returning_users;
+  const pBase = pub.by_history[KEY.base].known_user, pDep = pub.by_history[KEY.both].known_user;
+  if (pBase.false_challenge_rate !== rr.false_challenge_rate || pDep.false_challenge_rate !== rb.false_challenge_rate || pDep.TP !== rb.TP) throw new Error("results/real_data/metrics.json and the experiment's base run differ");
+  const pP = xt.mcnemar_variant_vs_base_deployed.returning_takeovers.exact_p, vp = xp.validation, vg = xg.validation;
+  s = add("Results: a Change We Tested", "A change we tested and did not adopt", `STUDENT 3. One more thing we tried. On the public data, most extra questions to real users come from a new IP address on a network the user already knows. So we counted that clue as normal and trained again. We fixed the rule for keeping the change before we looked at the test data. It helped on the public data but was slightly worse on our data, so we did not keep it. Afterwards we looked at the test data once: on returning users, thieves caught went from ${rb.TP} to ${rv.TP} of ${rv.n_takeovers} and real users asked from ${pc(rb.false_challenge_rate)} to ${pc(rv.false_challenge_rate)}, but with so few thieves this is ${sigWord(pP)} (${fmtP(pP)}). It is an idea for future work.`);
+  txt(s, bullets([
+    "What we changed: a new IP address on a network the user already uses counts as normal.",
+    "The rule to keep it was fixed in advance: it must help on both datasets, on validation data.",
+    `Validation: public data better (real users asked ${n(vp.base.fcr_at_baseline_detection.count)} → ${n(vp.variant.fcr_at_baseline_detection.count)}), our data slightly worse (${n(vg.base.fcr_at_baseline_detection.count)} → ${n(vg.variant.fcr_at_baseline_detection.count)}). So we did not adopt it.`,
+    `Test, seen once: public returning users asked ${pc(rb.false_challenge_rate)} → ${pc(rv.false_challenge_rate)}, thieves caught ${rb.TP} → ${rv.TP} of ${rv.n_takeovers}, ${fmtP(pP)}: not significant.`], 12), { x: 0.6, y: 1.75, w: 6.1, h: 4.4, fontSize: 17 });
+  barChart(s, { x: 7.1, y: 1.55, w: 5.6, h: 4.7, title: "Public, returning users: real logins asked (%)", groups: ["Baseline", "Deployed now", "With change"], series: [{ name: "Real logins asked (%)", values: [r1(rr.false_challenge_rate), r1(rb.false_challenge_rate), r1(rv.false_challenge_rate)] }], colors: [C.accent2], max: 55, fmt: (v) => v.toFixed(1) + "%", legend: false });
+  txt(s, "Returning users only: a first login is always asked for a code. Lower is better.", { x: 0.6, y: 6.45, w: 11.4, h: 0.35, fontSize: 14, italic: true, color: C.accent1 });
+}
 
 // 17. discussion
 sec("Discussion and conclusion");

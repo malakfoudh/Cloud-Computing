@@ -427,6 +427,38 @@ def build(results, out_path):
         fbp(vfb, k)["flagged"] == vk[k]["FP"] for k in (BASE, MO, PROP))
     claims["generated model-alone count in the old cause list equals the unchanged count of the breakdown"] = \
         gc["model_only"] == fbp(gfb, PROP)["unchanged"]
+    # ---- a tested change we did not adopt (results/experiments/ip_known_asn.json, from rba.summarize_ip_experiment) ----
+    IPX = None
+    try:
+        with open(resolve(results, os.path.join("experiments", "ip_known_asn.json"))) as f_:
+            IPX = json.load(f_)
+    except FileNotFoundError:
+        warn("results/experiments/ip_known_asn.json is missing: the paragraph 'A tested change that we did not adopt' is skipped "
+             "(run python -m rba.summarize_ip_experiment)")
+    if IPX:
+        xg, xp = IPX["datasets"]["generated"], IPX["datasets"]["public"]
+        xgv, xpv = xg["validation"], xp["validation"]
+        xpt, xgt = xp["test"], xg["test"]
+        xfb = xpt["false_challenge_breakdown"]
+        xp_b, xp_v = xpt["base"]["deployed"]["returning_users"], xpt["variant"]["deployed"]["returning_users"]
+        xg_b, xg_v = xgt["base"]["deployed"]["all_logins"], xgt["variant"]["deployed"]["all_logins"]
+        xp_p = xpt["mcnemar_variant_vs_base_deployed"]["returning_takeovers"]["exact_p"]
+        claims["the tested IP change was not adopted (decision is REJECT)"] = IPX["decision"] == "REJECT"
+        claims["the IP change passed the rule on the public data: validation AUC up and fewer false challenges"] = \
+            xpv["pass"] and xpv["auc_change"] > 0 and xpv["fcr_change"] < 0
+        claims["the IP change failed the rule on the generated data only through more false challenges (AUC drop within 0.005)"] = \
+            (not xgv["pass"]) and xgv["auc_ok"] and xgv["fcr_change"] > 0
+        claims["the IP change helped on the public test: more takeovers caught, fewer false challenges, higher AUC (returning users)"] = \
+            xp_v["TP"] > xp_b["TP"] and xp_v["FP"] < xp_b["FP"] and xpt["variant"]["auc_learned"] > xpt["base"]["auc_learned"]
+        claims["the IP change left the generated test nearly unchanged (same catches, at most 10 more false challenges)"] = \
+            xg_v["TP"] == xg_b["TP"] and abs(xg_v["FP"] - xg_b["FP"]) <= 10
+        claims["the IP change is not significant on the public test (McNemar p >= 0.05)"] = xp_p >= 0.05
+        claims["the saved public results equal the base run of the experiment (new IP, new network, all false challenges, catches)"] = \
+            xfb["base"]["new_ip"] == fbp(vfb, PROP)["unchanged_categories"]["new_ip"] and \
+            xfb["base"]["new_network"] == fbp(vfb, PROP)["unchanged_categories"]["new_network"] and \
+            xfb["base"]["flagged"] == fbp(vfb, PROP)["flagged"] and xp_b["TP"] == vkp["TP"] and xp_b["FP"] == vkp["FP"]
+        claims["the IP change turned new-IP false challenges into fewer, and new-network ones into more (public test)"] = \
+            xfb["variant"]["new_ip"] < xfb["base"]["new_ip"] and xfb["variant"]["new_network"] > xfb["base"]["new_network"]
     for text, ok in claims.items():
         if not ok:
             warn("interpretation no longer matches the numbers: " + text)
@@ -1087,7 +1119,7 @@ def build(results, out_path):
         f"The model alone, with the same challenge budget as the baseline, caught {pct(agg['modelonly_detection']['mean'])} ± {pct(agg['modelonly_detection']['std'])}% at "
         f"{pct(agg['modelonly_fcr']['mean'], 2)}%, and the rules alone {pct(agg['rulesonly_detection']['mean'])}% at {pct(agg['rulesonly_fcr']['mean'], 2)}%. "
         "Its computing cost is negligible in all cases; the network parts of the architecture cost far more than the scoring."), like=p)
-    para_after(p, (
+    p = para_after(p, (
         f"*Honest reading.* On the generated data the deployed policy is not a free improvement. It catches {gp['TP']} takeovers in the main run against {gb['TP']} for the baseline "
         f"({sg(s42['mcnemar_exact_p'])} alone, {sg(s5['mcnemar_exact_p'])} when {n_seeds} seeds are pooled) and pays with {ratio:.1f} times the false challenges "
         f"({pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}%). "
@@ -1104,6 +1136,27 @@ def build(results, out_path):
           + (", so on the public data the hard rules add most of the extra friction. " if claims["the rules add more false challenges than the model's gap to the baseline (public, returning users)"]
              else ". ")
           + "The public data has no coordinates, so impossible travel cannot be tested there."), like=p)
+    if IPX:
+        p = para_after(p, (
+            f"*A tested change that we did not adopt.* On the public data the largest group of false challenges without a changed behaviour is a new IP address on a known network "
+            f"({xfb['base']['new_ip']:,} of {xfb['base']['flagged']:,} false challenges in Table {t_why}). Dynamic home and mobile addresses change often, so a new IP address on a network the user already uses may be harmless. "
+            "We tested one change: the IP term of the model is set to 0 for such a login. The model was trained again and the thresholds were set again on the validation data. "
+            f"The rule for the decision was fixed before we looked at the test data: adopt the change only if, on both datasets, the validation AUC of the model drops by no more than "
+            f"{IPX['decision_rule']['max_val_auc_drop']} and the false challenges at the baseline's detection level do not increase. "
+            f"On the public data the change passed: the validation AUC went from {xpv['base']['auc']:.4f} to {xpv['variant']['auc']:.4f} and the false challenges from "
+            f"{xpv['base']['fcr_at_baseline_detection']['count']:,} to {xpv['variant']['fcr_at_baseline_detection']['count']:,} of {xpv['base']['fcr_at_baseline_detection']['of']:,}. "
+            f"On the generated data it failed, narrowly: the AUC went from {xgv['base']['auc']:.4f} to {xgv['variant']['auc']:.4f}, within the limit, "
+            f"but the false challenges rose from {xgv['base']['fcr_at_baseline_detection']['count']:,} to {xgv['variant']['fcr_at_baseline_detection']['count']:,} of {xgv['base']['fcr_at_baseline_detection']['of']:,}. "
+            "The rule needs both datasets, so we did not adopt the change, and the results in this report are those of the original model. "
+            "Afterwards we looked at the test data once. "
+            f"On the returning users of the public data the change caught {xp_v['TP']} takeovers of {xp_v['n_takeovers']} instead of {xp_b['TP']}, "
+            f"challenged {xp_v['FP']:,} instead of {xp_b['FP']:,} legitimate logins ({pct(xp_v['false_challenge_rate'])}% instead of {pct(xp_b['false_challenge_rate'])}%) "
+            f"and raised the AUC of the model from {xpt['base']['auc_learned']:.3f} to {xpt['variant']['auc_learned']:.3f}. "
+            f"The false challenges for a new IP address on a known network fell from {xfb['base']['new_ip']:,} to {xfb['variant']['new_ip']:,}, "
+            f"while those for a new network rose from {xfb['base']['new_network']:,} to {xfb['variant']['new_network']:,}. "
+            f"The difference in catches is not significant (McNemar p {pval(xp_p)}). "
+            f"On the generated data the test result was nearly the same ({xg_v['TP']} of {xg_v['n_takeovers']} takeovers in both runs, {xg_b['FP']:,} and {xg_v['FP']:,} false challenges). "
+            "The change is a candidate for future work, to be tested on data with more takeovers."), like=p)
 
     # ---- VIII. Limitations ----
     lim = set_text(P_("[State the current limitations"), (
@@ -1126,7 +1179,9 @@ def build(results, out_path):
     para_after(lim, (
         "*Future work.* A device is recognised only by browser family and operating system. A MAC address cannot be used: it never leaves the local network, "
         "so a server on the internet does not see it, and browsers do not reveal it. A persistent device cookie (\"remember this device\") would be a stronger "
-        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, find signals that can judge a first login, send "
+        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, "
+        + ("test again the change that treats a new IP address on a known network as low risk (on data with more takeovers), " if IPX else "")
+        + "find signals that can judge a first login, send "
         "codes by SMS or an app (and ask SES for production access), add a domain name, and connect the service to an identity provider."), like=lim)
     cl = set_text(P_("[Summarise the problem"), (
         "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context, applies hard rules (new user, new country, new device, "
