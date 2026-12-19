@@ -27,6 +27,8 @@ from rba import engine, envinfo, io_utils, scoring
 BLOCK_FCR = 0.0        # hard-block budget: no legitimate validation login may be blocked
 MODEL_VARIANT = "Proposed (learned risk model)"          # score variant (ablation / roc / thresholds keys)
 PROPOSED = "Proposed (model + rules)"                     # main policy = what the live service runs
+BASELINE = "Baseline (static rules)"
+STRICT = "Baseline, strict device rule"
 LOWFRIC = "Proposed, low-friction (model + rules)"
 MODEL_ONLY = "Proposed model only (no rules)"
 MODEL_ONLY_LF = "Proposed model only, low-friction (no rules)"
@@ -120,7 +122,7 @@ def metrics(flag, y, extra=None):
     m = {"TP": tp, "FP": fp, "FN": fn, "TN": tn,
          "detection_rate": round(tpr, 4), "false_challenge_rate": round(fcr, 4),
          "precision": round(prec, 4), "f1": round(f1, 4),
-         "challenge_rate": round(flag.mean(), 4)}
+         "challenge_rate": round(float(flag.mean()) if flag.size else 0.0, 4)}
     if extra:
         m.update(extra)
     return m
@@ -157,6 +159,48 @@ def uncertainty(test, proposed_flag):
             g[who] = {"caught": k, "takeovers": n, "detection": round(k / max(n, 1), 4), "detection_ci95": wilson(k, n),
                       "false_challenges": fp, "legit": legit, "fcr": round(fp / max(legit, 1), 4)}
         out[name] = g
+    return out
+
+
+def policy_flags(test, m):
+    """Rebuild the test flag of every main policy from the thresholds stored in metrics `m`."""
+    main, th = m["main"], m["thresholds"]
+    learned, rules = test.learned.values, test.rule_flag.values == 1
+    return {
+        BASELINE: test.baseline_flag.values == 1,
+        STRICT: test.baseline_strict_flag.values == 1,
+        "Always MFA (reference)": np.ones(len(test), bool),
+        PROPOSED: (learned >= th["deployed"]["step_up"]) | rules,
+        LOWFRIC: (learned >= th["deployed_low_friction"]["step_up"]) | rules,
+        MODEL_ONLY: learned >= main[MODEL_ONLY]["threshold"],
+        MODEL_ONLY_LF: learned >= main[MODEL_ONLY_LF]["threshold"],
+        RULES_ONLY: rules,
+    }
+
+
+def by_history(test, flags_by_key):
+    """Metrics of each main policy on returning users and on first logins.
+
+    A first login (history == 0) has nothing to compare with, so every policy challenges it
+    (first logins always need MFA). The detector is judged on returning users (history > 0).
+    flags_by_key maps a main-policy name to its boolean flag over `test`. For known users the
+    paired exact McNemar test against the baseline is added (same method as uncertainty()).
+    """
+    from scipy.stats import binomtest
+    y = test.is_ato.values.astype(bool)
+    known = test.history.values > 0
+    base = np.asarray(flags_by_key[BASELINE]).astype(bool)
+    out = {}
+    for key, flag in flags_by_key.items():
+        flag = np.asarray(flag).astype(bool)
+        mk = metrics(flag[known], y[known])
+        only_b = int((y & known & base & ~flag).sum())
+        only_p = int((y & known & flag & ~base).sum())
+        mk["takeovers_only_baseline_caught"] = only_b
+        mk["takeovers_only_policy_caught"] = only_p
+        mk["mcnemar_exact_p_vs_baseline"] = (
+            round(float(binomtest(only_p, only_b + only_p).pvalue), 4) if only_b + only_p else 1.0)
+        out[key] = {"known_user": mk, "first_login": metrics(flag[~known], y[~known])}
     return out
 
 
@@ -276,6 +320,7 @@ def evaluate(res, latency_us):
         }
     out["uncertainty"] = uncertainty(test, flags["iso_fcr"])
     out["uncertainty_model_only"] = uncertainty(test, flags["iso_fcr_model_only"])
+    out["by_history"] = by_history(test, policy_flags(test, out))
 
     # ---- why legit users get challenged ----
     legit = test[test.is_ato == 0]

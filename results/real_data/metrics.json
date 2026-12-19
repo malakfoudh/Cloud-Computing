@@ -4356,5 +4356,223 @@
         "block": 20.0
       }
     }
+  },
+  "by_history": {
+    "Baseline (static rules)": {
+      "known_user": {
+        "TP": 36,
+        "FP": 24681,
+        "FN": 7,
+        "TN": 71027,
+        "detection_rate": 0.8372,
+        "false_challenge_rate": 0.2579,
+        "precision": 0.0015,
+        "f1": 0.0029,
+        "challenge_rate": 0.2581,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 0,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Baseline, strict device rule": {
+      "known_user": {
+        "TP": 37,
+        "FP": 28507,
+        "FN": 6,
+        "TN": 67201,
+        "detection_rate": 0.8605,
+        "false_challenge_rate": 0.2979,
+        "precision": 0.0013,
+        "f1": 0.0026,
+        "challenge_rate": 0.2981,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 1,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Always MFA (reference)": {
+      "known_user": {
+        "TP": 43,
+        "FP": 95708,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0004,
+        "f1": 0.0009,
+        "challenge_rate": 1.0,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 7,
+        "mcnemar_exact_p_vs_baseline": 0.0156
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Proposed (model + rules)": {
+      "known_user": {
+        "TP": 37,
+        "FP": 39891,
+        "FN": 6,
+        "TN": 55817,
+        "detection_rate": 0.8605,
+        "false_challenge_rate": 0.4168,
+        "precision": 0.0009,
+        "f1": 0.0019,
+        "challenge_rate": 0.417,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 1,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Proposed, low-friction (model + rules)": {
+      "known_user": {
+        "TP": 36,
+        "FP": 24721,
+        "FN": 7,
+        "TN": 70987,
+        "detection_rate": 0.8372,
+        "false_challenge_rate": 0.2583,
+        "precision": 0.0015,
+        "f1": 0.0029,
+        "challenge_rate": 0.2586,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 0,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Proposed model only (no rules)": {
+      "known_user": {
+        "TP": 37,
+        "FP": 27127,
+        "FN": 6,
+        "TN": 68581,
+        "detection_rate": 0.8605,
+        "false_challenge_rate": 0.2834,
+        "precision": 0.0014,
+        "f1": 0.0027,
+        "challenge_rate": 0.2837,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 1,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    },
+    "Proposed model only, low-friction (no rules)": {
+      "known_user": {
+        "TP": 2,
+        "FP": 63,
+        "FN": 41,
+        "TN": 95645,
+        "detection_rate": 0.0465,
+        "false_challenge_rate": 0.0007,
+        "precision": 0.0308,
+        "f1": 0.037,
+        "challenge_rate": 0.0007,
+        "takeovers_only_baseline_caught": 34,
+        "takeovers_only_policy_caught": 0,
+        "mcnemar_exact_p_vs_baseline": 0.0
+      },
+      "first_login": {
+        "TP": 1,
+        "FP": 9,
+        "FN": 11,
+        "TN": 23608,
+        "detection_rate": 0.0833,
+        "false_challenge_rate": 0.0004,
+        "precision": 0.1,
+        "f1": 0.0909,
+        "challenge_rate": 0.0004
+      }
+    },
+    "Rules only": {
+      "known_user": {
+        "TP": 36,
+        "FP": 24690,
+        "FN": 7,
+        "TN": 71018,
+        "detection_rate": 0.8372,
+        "false_challenge_rate": 0.258,
+        "precision": 0.0015,
+        "f1": 0.0029,
+        "challenge_rate": 0.2582,
+        "takeovers_only_baseline_caught": 0,
+        "takeovers_only_policy_caught": 0,
+        "mcnemar_exact_p_vs_baseline": 1.0
+      },
+      "first_login": {
+        "TP": 12,
+        "FP": 23617,
+        "FN": 0,
+        "TN": 0,
+        "detection_rate": 1.0,
+        "false_challenge_rate": 1.0,
+        "precision": 0.0005,
+        "f1": 0.001,
+        "challenge_rate": 1.0
+      }
+    }
   }
 }

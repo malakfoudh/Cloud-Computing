@@ -352,6 +352,23 @@ def build(results, out_path):
     seed_runs = seeds["runs"]
     base_better = sum(1 for r in seed_runs if r["baseline_detection"] > r["proposed_detection"])
     first_pct = 100 * U["first_login"]["baseline"]["legit"] / n_v["legit"]
+    # returning users (history > 0) are where a detector can be judged; first logins are challenged by policy
+    for name_, m_ in (("metrics.json", G), ("real_data/metrics.json", V)):
+        assert "by_history" in m_, f"{name_} has no by_history: run python -m rba.add_by_history"
+    keys6 = (BASE, STRICT, PROP, LOW, MO, RO)
+    vk = {k: V["by_history"][k]["known_user"] for k in keys6}
+    vf = {k: V["by_history"][k]["first_login"] for k in keys6}
+    gf = {k: G["by_history"][k]["first_login"] for k in keys6}
+    vkb, vkst, vkp, vkl, vkm, vkr = (vk[k] for k in keys6)
+    k_ato = vkb["TP"] + vkb["FN"]                          # takeovers on returning users (public)
+    f_legit, f_ato = vf[BASE]["TN"] + vf[BASE]["FP"], vf[BASE]["TP"] + vf[BASE]["FN"]  # first logins (public)
+    p_known = vkp["mcnemar_exact_p_vs_baseline"]
+    Uk = U["known_user"]
+    ci_k = lambda who, u=Uk: "{:.0f}–{:.0f}%".format(*[100 * x for x in u[who]["detection_ci95"]])  # noqa: E731
+    ci_km = lambda: "{:.0f}–{:.0f}%".format(*[100 * x for x in Um["known_user"]["proposed"]["detection_ci95"]])  # noqa: E731
+    gen_has_first = any(v["TP"] + v["FN"] + v["FP"] + v["TN"] for v in gf.values())
+    if gen_has_first:
+        warn("the generated test split has first logins: the text says it has none and Table III uses all its logins")
     ratio = gp["FP"] / gb["FP"]  # from the counts (946/322 = 2.9), as on the slides; rounded rates would give 3.0
     # ---- the statements the interpretation relies on: warn if the numbers stop supporting them ----
     claims = {
@@ -364,6 +381,14 @@ def build(results, out_path):
         "new_user and lockout never fire (generated test period)":
             rs["rule_new_user"] == {"takeovers": 0, "legit": 0} and rs["locked"] == {"takeovers": 0, "legit": 0},
     }
+    claims["every policy challenges every first login (public)"] = all(
+        v["TP"] == f_ato and v["FP"] == f_legit for v in vf.values())
+    claims["model only is within 5 points of the baseline in false challenges on returning users (public)"] = \
+        abs(vkm["false_challenge_rate"] - vkb["false_challenge_rate"]) <= 0.05
+    claims["deployed policy challenges more returning users than model only (public)"] = \
+        vkp["false_challenge_rate"] > vkm["false_challenge_rate"]
+    claims["the rules add more false challenges than the model's gap to the baseline (public, returning users)"] = \
+        vkp["false_challenge_rate"] - vkm["false_challenge_rate"] > abs(vkm["false_challenge_rate"] - vkb["false_challenge_rate"])
     if s42["mcnemar_exact_p"] < 0.05:
         gain_txt = f"the gain in detection is significant in the main run (McNemar p {pval(s42['mcnemar_exact_p'])})"
     elif s5["mcnemar_exact_p"] < 0.05:
@@ -417,8 +442,9 @@ def build(results, out_path):
         f"public dataset ({VD['rows']:,} logins) and our generated data ({GD['rows']:,} logins). On the generated data the "
         f"deployed policy caught {pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for the baseline, "
         f"but challenged {pct(gp['false_challenge_rate'], 2)}% of legitimate logins against {pct(gb['false_challenge_rate'], 2)}%"
-        f"{', most of all because of the impossible-travel rule' if CLAIMS['travel_main_cause'] else ''}. {gain_txt[0].upper() + gain_txt[1:]}. On the public data it caught {vp['TP']} "
-        f"against {vb['TP']} of {n_v['ato']} takeovers with {pct(vp['false_challenge_rate'])}% against {pct(vb['false_challenge_rate'])}% false challenges. "
+        f"{', most of all because of the impossible-travel rule' if CLAIMS['travel_main_cause'] else ''}. {gain_txt[0].upper() + gain_txt[1:]}. On the public data, for returning users, it caught {vkp['TP']} "
+        f"against {vkb['TP']} of {k_ato} takeovers with {pct(vkp['false_challenge_rate'])}% against {pct(vkb['false_challenge_rate'])}% false challenges; "
+        "the first login of an account is always challenged. "
         f"Under load the service grew from two to four servers and answered {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors."), keep=2)
     set_text(P_("Index Terms"), "account takeover, auto scaling, AWS, risk-based authentication, "
                                 "user behaviour analytics, zero trust.", keep=2)
@@ -449,8 +475,8 @@ def build(results, out_path):
     set_text(bl[2], "A static-rule baseline and a proposed policy made of a monotone risk model and hard rules, with "
                     "ablations of each part, all settings chosen before the test period.")
     set_text(bl[3], "An honest evaluation with confidence intervals and significance tests: the deployed policy catches more takeovers "
-                    "than simple rules on generated data, at the price of more false challenges; on public data the difference is "
-                    + ("not " if U["mcnemar_exact_p"] >= 0.05 else "") + "significant.")
+                    "than simple rules on generated data, at the price of more false challenges; on public data (returning users) the difference is "
+                    + ("not " if p_known >= 0.05 else "") + "significant.")
     set_text(P_("[End with a one-sentence outline"), (
         "Section II reviews related work, Section III describes the data, Section IV the cloud architecture, "
         "Section V the methods, Section VI the experimental setup, Section VII the results, and Sections VIII and "
@@ -715,15 +741,23 @@ def build(results, out_path):
     sg = lambda p: "significant" if p < 0.05 else "not significant"  # noqa: E731
     lab_like, cap_like = P_("TABLE III"), P_("Comparison of Baseline")
     body_like = set_text(P_("[Report genuine results"), (
+        f"*First logins.* The first login of an account is always challenged, because without history there is nothing to compare it with. In the public test split "
+        f"these are {f_legit:,} of {n_v['legit']:,} legitimate logins ({first_pct:.0f}%) and {f_ato} of {n_v['ato']} takeovers, and every policy challenges all of them; "
+        f"{'the generated test split has none' if not gen_has_first else 'the generated test split also has some'}. "
+        f"We therefore compare the detectors on returning users, the logins of accounts with an earlier login. "
         f"Table III and Fig. 3 compare the policies. *Generated data:* the deployed policy (model plus rules) caught {gp['TP']} of {n_g['ato']} takeovers "
         f"({pct(gp['detection_rate'])}%) against {gb['TP']} for the baseline, but challenged {pct(gp['false_challenge_rate'], 2)}% of legitimate logins against "
         f"{pct(gb['false_challenge_rate'], 2)}%, {ratio:.1f} times as many ({gp['FP']:,} against {gb['FP']:,} logins). In this run the extra catches are "
         f"{sg(s42['mcnemar_exact_p'])} (McNemar p {pval(s42['mcnemar_exact_p'])}); pooled over {n_seeds} seeds the policy alone caught {s5['only_proposed_caught']} takeovers and the "
         f"baseline alone {s5['only_baseline_caught']} (p {pval(s5['mcnemar_exact_p'])}). Several takeovers can hit the same user, so these p-values are optimistic. "
-        f"*Public data:* the deployed policy caught {vp['TP']} of {n_v['ato']} takeovers (95% interval {ci('proposed')}) and the baseline {vb['TP']} ({ci('baseline')}), and "
-        f"challenged {pct(vp['false_challenge_rate'])}% of legitimate logins against {pct(vb['false_challenge_rate'])}%; the difference in catches is "
-        f"{sg(U['mcnemar_exact_p'])} (McNemar p {pval(U['mcnemar_exact_p'])}). The low-friction setting (the τ_s that maximises validation F1) caught {vl['TP']} of "
-        f"{n_v['ato']} public and {gl['TP']} of {n_g['ato']} generated takeovers, with {pct(vl['false_challenge_rate'], 2)}% and {pct(gl['false_challenge_rate'], 2)}% false challenges. "
+        f"*Public data, returning users:* the deployed policy caught {vkp['TP']} of {k_ato} takeovers (95% interval {ci_k('proposed')}), the baseline {vkb['TP']} ({ci_k('baseline')}) "
+        f"and the model alone {vkm['TP']} ({ci_km()}). They challenged {pct(vkp['false_challenge_rate'])}%, {pct(vkb['false_challenge_rate'])}% and {pct(vkm['false_challenge_rate'])}% of "
+        f"legitimate logins. The difference in catches between the deployed policy and the baseline is {sg(p_known)} (McNemar p {pval(p_known)}); "
+        f"for the model alone against the baseline it is {sg(vkm['mcnemar_exact_p_vs_baseline'])} (p {pval(vkm['mcnemar_exact_p_vs_baseline'])}). "
+        f"Over all public logins, first logins included, the deployed policy challenged {pct(vp['false_challenge_rate'])}% and the baseline {pct(vb['false_challenge_rate'])}%, "
+        f"because both challenge the same {f_legit:,} first logins. "
+        f"The low-friction setting (the τ_s that maximises validation F1) caught {vkl['TP']} of "
+        f"{k_ato} public (returning users) and {gl['TP']} of {n_g['ato']} generated takeovers, with {pct(vkl['false_challenge_rate'], 2)}% and {pct(gl['false_challenge_rate'], 2)}% false challenges. "
         "Time is the total scoring time, plus training for the model; cost is that time at the EC2 price."))
 
     def timing(m):
@@ -749,7 +783,8 @@ def build(results, out_path):
                 row(f"{prefix}: model + rules (deployed)", m, p, "model"), row(f"{prefix}: low-friction", m, l, "model"),
                 row(f"{prefix}: model only", m, mo, None), row(f"{prefix}: rules only", m, ro, None),
                 diff(f"{prefix}: deployed − baseline (points)", b, p)]
-    fill_table(T[4], block("Public", V, vb, vst, vp, vl, vm, vr) + block("Generated", G, gb, gst, gp, gl, gm, gr),
+    cap_like.runs[0].text = "Comparison of Baseline and Proposed Approach (Public: Returning Users)"
+    fill_table(T[4], block("Public, returning", V, vkb, vkst, vkp, vkl, vkm, vkr) + block("Generated", G, gb, gst, gp, gl, gm, gr),
                header=["Approach", "Detect. (%)", "False ch. (%)", "F1", "Time (s)", "Cost (10⁻⁴ $)"])
     set_table_width(T[4], 3.4, [1.5, 0.85, 0.8, 0.8, 0.7, 0.85])
     for c in (c for row_ in T[4].rows for c in row_.cells):
@@ -761,7 +796,7 @@ def build(results, out_path):
     picture_in_cell(T[5].rows[0].cells[0], fig_path("fig_two_datasets.png"), 3.2)
     fig2 = fig2_tpl
     set_text(fig2, "Share of takeovers caught (with 95% intervals; higher is better) and of legitimate logins challenged (lower is "
-                   "better; note the different scales), for the baseline and the deployed policy (model + rules) on both datasets.", keep=1)
+                   "better; note the different scales), for the baseline and the deployed policy (model + rules) on both datasets. Public data: all test logins, first logins included.", keep=1)
     assert fig2.runs[0].text.startswith("Fig. 2."), fig2.runs[0].text
     fig2.runs[0].text = fig2.runs[0].text.replace("Fig. 2.", "Fig. 3.", 1)  # Fig. 2 is the login-flow DFD
     pic = picture_par(fig2, resolve(results, os.path.join("real_data", "figures", "fig_roc.png")), 3.1)
@@ -810,13 +845,13 @@ def build(results, out_path):
                    for nm, key in (("baseline", BASE), ("model + rules", PROP), ("model only", MO), ("rules only", RO))]
     nb = nblock
     txt = para_after(cap, (
-        f"Table {roman(tno[0])} gives the counts behind these rates, with 95% Wilson intervals, and the number of logins blocked outright. A block is the costliest "
+        f"Table {roman(tno[0])} gives the counts for all test logins, including first logins, with 95% Wilson intervals, and the number of logins blocked outright. A block is the costliest "
         f"mistake for an honest user, so it is counted on its own. On the generated data the deployed policy blocked {gbl_p[0]} of {n_g['ato']} takeovers "
         f"({pct(gp['block_rate_ato'], 0)}%) and {nb(gbl_p[1], n_g['legit'])} of {n_g['legit']:,} legitimate logins (from the rounded block rate); "
         f"on the public data it blocked {vbl_p[0]} of {n_v['ato']} takeovers and {nb(vbl_p[1], n_v['legit'])} of {n_v['legit']:,} legitimate logins. "
         "Takeovers that score below τ_b are not blocked but still get an MFA request, so the block threshold does not change the detection rate. "
         "The baseline has no block tier."), like=body_like)
-    spacer, t_counts = numbered_table(txt, "Counts, Intervals and Blocks (Test Period)",
+    spacer, t_counts = numbered_table(txt, "Counts, Intervals and Blocks (All Test Logins)",
                                       ["Policy", "Takeovers caught", "Legit. challenged", "Blocked: takeovers / legit."], rows_counts, [1.2, 1.0, 0.8, 0.8])
 
     # --- per rule
@@ -963,15 +998,11 @@ def build(results, out_path):
         "many blocked logins (10 or more per minute) went off and returned to normal afterwards, as intended."), like=body_like)
 
     # ---- C. Discussion ----
-    kn, fl = U["known_user"], U["first_login"]
-    all_first = fl["baseline"]["fcr"] == 1.0 and fl["proposed"]["fcr"] == 1.0
     p = set_text(P_("[Interpret the results"), (
         "*Why the two datasets differ.* Behaviour analytics needs behaviour to learn from, but history is not the only reason. In the generated data a user has on average "
         f"{GD['rows'] / GD['users']:.0f} logins, so an unusual network stands out. In the public data half of the users have at most {F['full']['successful_logins_per_user']['0.5']:.0f} successful logins in "
-        f"a year. {first_pct:.0f}% of the legitimate test logins are the first one of their account in the data"
-        f"{', and both methods challenge all of them' if all_first else ''}. "
-        f"For users with a history the deployed policy caught {kn['proposed']['caught']} against {kn['baseline']['caught']} of {kn['baseline']['takeovers']} takeovers "
-        f"for the baseline, with {pct(kn['proposed']['fcr'], 1)}% against {pct(kn['baseline']['fcr'], 1)}% false challenges."))
+        f"a year. {first_pct:.0f}% of the legitimate public test logins are the first one of their account in the data. A first login has no history to be unusual against, so "
+        "it is challenged by policy and the Results compare the detectors on returning users only."))
     no_dev_pub = vw["browser"] == 0 and vw["os"] == 0
     p = para_after(p, (
         f"*What the model uses.* On both datasets the IP address (weight {vw['ip']:.2f} public, {gw['ip']:.2f} generated) and the network "
@@ -1000,14 +1031,18 @@ def build(results, out_path):
         + f"The model alone, with the same challenge budget as the baseline, gives {gm['TP']} takeovers at {pct(gm['false_challenge_rate'], 2)}% false challenges, "
           f"against the baseline's {gb['TP']} at {pct(gb['false_challenge_rate'], 2)}%. The rules are there for guarantees that a replay cannot show: a new account is always "
           "challenged and a password-guessing attack is stopped by the lockout; on the generated data these two never fire, on the public data they fire but mostly on legitimate logins. "
-          f"On the public data the deployed policy and the baseline are {'not ' if U['mcnemar_exact_p'] >= 0.05 else ''}"
-          f"significantly different ({vp['TP']} against {vb['TP']} of {n_v['ato']}, McNemar p {pval(U['mcnemar_exact_p'])}); "
-          "the public data has no coordinates, so impossible travel cannot be tested there."), like=p)
+          f"On the returning users of the public data the deployed policy and the baseline are {'not ' if p_known >= 0.05 else ''}"
+          f"significantly different ({vkp['TP']} against {vkb['TP']} of {k_ato}, McNemar p {pval(p_known)}); "
+          f"the model alone challenged {pct(vkm['false_challenge_rate'])}% of their legitimate logins against {pct(vkb['false_challenge_rate'])}% for the baseline, "
+          f"and the deployed policy {pct(vkp['false_challenge_rate'])}%"
+          + (", so on the public data the hard rules add most of the extra friction. " if claims["the rules add more false challenges than the model's gap to the baseline (public, returning users)"]
+             else ". ")
+          + "The public data has no coordinates, so impossible travel cannot be tested there."), like=p)
 
     # ---- VIII. Limitations ----
     lim = set_text(P_("[State the current limitations"), (
         "*Data and evaluation.* (i) Neither dataset is a raw log of real logins: the public one is synthesized from real logins by its authors, the other is "
-        f"ours. (ii) The public test period has only {n_v['ato']} takeovers, so the intervals are wide. (iii) We use a sample of users, so signals that "
+        f"ours. (ii) The public test period has only {n_v['ato']} takeovers ({k_ato} on returning users), so the intervals are wide. (iii) We use a sample of users, so signals that "
         "count accounts per IP are weaker than in the full data. (iv) The original demo page uses made-up users of the generated data; the demo site uses real "
         "accounts created at sign-up. (v) We assume that an honest user always passes MFA and an attacker never does. (vi) The new-user rule and the "
         "lockout never fire in the generated test data; on the public data they fire mostly on legitimate logins, so their security value is shown by the automated tests and the live demo, not by the replay. (vii) The impossible-travel rule (900 km/h) is "
@@ -1025,7 +1060,7 @@ def build(results, out_path):
     para_after(lim, (
         "*Future work.* A device is recognised only by browser family and operating system. A MAC address cannot be used: it never leaves the local network, "
         "so a server on the internet does not see it, and browsers do not reveal it. A persistent device cookie (\"remember this device\") would be a stronger "
-        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, treat first logins separately, send "
+        "device signal. Further steps: choose a lower challenge budget in advance and test it on new data, find signals that can judge a first login, send "
         "codes by SMS or an app (and ask SES for production access), add a domain name, and connect the service to an identity provider."), like=lim)
     cl = set_text(P_("[Summarise the problem"), (
         "We built a risk-adaptive authentication service on AWS that scores every login from behaviour and context, applies hard rules (new user, new country, new device, "
@@ -1033,7 +1068,7 @@ def build(results, out_path):
         f"scaled from two to four servers while answering {sc['total']['ok']:,} logins with {sc['total']['errors'] or 'no'} errors. On generated data with long user histories the deployed policy caught "
         f"{pct(gp['detection_rate'])}% of takeovers against {pct(gb['detection_rate'])}% for static rules, but challenged {ratio:.1f} times as many legitimate logins "
         f"({pct(gp['false_challenge_rate'], 2)}% against {pct(gb['false_challenge_rate'], 2)}%); {gain_txt}. On public data, where most users "
-        f"log in only a few times, it caught {vp['TP']} against {vb['TP']} of {n_v['ato']} takeovers (McNemar p {pval(U['mcnemar_exact_p'])}). Simple rules are therefore a strong "
+        f"log in only a few times and the first login is always challenged, it caught {vkp['TP']} against {vkb['TP']} of {k_ato} takeovers of returning users (McNemar p {pval(p_known)}). Simple rules are therefore a strong "
         "reference. What the policy adds is a challenge level that can be tuned, a block tier that spares honest users, a lockout, and a reason for each decision."))
 
     # ---- team ----
