@@ -22,6 +22,18 @@ const policies = (d, name) => Object.fromEntries(Object.entries(KEY).map(([k, ke
 const { base: B, both: P, model: MO, rules: RO } = policies(m, "results");
 const { base: VB, both: VP, model: VMO, rules: VRO } = policies(pub, "results/real_data");
 const nPub = pub.test_counts.ato, nGen = m.test_counts.ato;
+// public results are judged on returning users (history > 0); the first login of an account is always challenged by policy
+if (!pub.by_history) throw new Error("results/real_data/metrics.json has no by_history (run the experiments again): the slides compare the detectors on returning users");
+const known = (key) => { const e = pub.by_history[key]; if (!e || !e.known_user || !e.first_login) throw new Error(`metrics.json by_history has no known_user/first_login for "${key}"`); return e.known_user; };
+const first = (key) => { known(key); return pub.by_history[key].first_login; };
+const { base: KB, both: KP, model: KMO, rules: KRO } = Object.fromEntries(Object.entries(KEY).map(([k, key]) => [k, known(key)]));
+const FL = first(KEY.base), nKnown = KB.TP + KB.FN, nKnownLegit = KB.FP + KB.TN, nFirst = FL.TP + FL.FN, nFirstLegit = FL.FP + FL.TN, pKnown = KP.mcnemar_exact_p_vs_baseline;
+if (nKnown + nFirst !== nPub || nKnownLegit + nFirstLegit !== pub.test_counts.legit) throw new Error("by_history (returning + first logins) does not add up to the public test counts: old results?");
+for (const key of Object.values(KEY)) {
+  const k = known(key), f = first(key);
+  if (k.TP + k.FN !== nKnown || k.FP + k.TN !== nKnownLegit || f.TP !== nFirst || f.FP !== nFirstLegit) throw new Error(`by_history "${key}" counts differ from the baseline's`);
+}
+if (!(pKnown >= 0.05)) throw new Error("slides say the deployed policy and the baseline are not significantly different on public returning users, but McNemar p = " + pKnown);
 const at = m.by_attack, th = m.thresholds.deployed, lk = m.lockout.constants, kmh = m.config.scoring.context.impossible_travel_kmh;
 const cloud = m.environment.cloud;
 if (cloud.platform !== "AWS EC2" || pub.environment.cloud.platform !== "AWS EC2") throw new Error("results/ is not from the AWS run");
@@ -302,10 +314,9 @@ const barChart = (s, { x, y, w, h, title, groups, series, colors, max, fmt = Str
   }
 };
 const POL = [["Simple rules (baseline)", "base", "Simple"], ["Model only", "model", "Model"], ["Rules only", "rules", "Rules"], ["Model + rules (ours)", "both", "Both"]];
-const pubSet = { base: VB, model: VMO, rules: VRO, both: VP }, genSet = { base: B, model: MO, rules: RO, both: P };
-const firstShare = pub.uncertainty.first_login.baseline.legit / pub.uncertainty.all.baseline.legit;
+const pubSet = { base: KB, model: KMO, rules: KRO, both: KP }, genSet = { base: B, model: MO, rules: RO, both: P };
 s = add("Experimental Setup and Evaluation Metrics", "Every guard saw the same logins, in time order", `STUDENT 3. All tests ran on an EC2 computer, reading from S3. We train on the oldest logins, choose the settings on the middle part, and test on the newest, so nothing leaks from the future. We measure two things. How many thieves are caught, higher is better. How many real users are asked for a code, lower is better. A statistics test tells us if a difference is real or luck.`);
-[["Setup", C.accent1, [`EC2 ${cloud.instance_type} in Stockholm, data in S3`, "Train on old logins, set limits on the middle, test on the newest", `Test on generated data: ${nGen} thief logins; on public data: ${nPub}`, `Generated data repeated ${nRuns} times with different seeds`]],
+[["Setup", C.accent1, [`EC2 ${cloud.instance_type} in Stockholm, data in S3`, "Train on old logins, set limits on the middle, test on the newest", `Test on generated data: ${nGen} thief logins; on public data: ${nPub} (${nKnown} returning, ${nFirst} first logins)`, `Generated data repeated ${nRuns} times with different seeds`]],
  ["Metrics", C.accent2, ["Detection rate: thieves caught (higher is better)", "False challenges: real logins asked for a code (lower is better)", "Block rate: logins stopped completely", "McNemar test: is the difference real or luck?"]],
  ["Guards compared", C.accent3, ["Simple rules: the baseline", "Model only: our score, no rules", "Rules only: no model", "Model + rules: ours, the one running live"]]].forEach(([a, c, items], i) => {
   const x = 0.6 + i * 4.1; card(s, x, 1.7, 3.9, 4.4);
@@ -314,12 +325,12 @@ s = add("Experimental Setup and Evaluation Metrics", "Every guard saw the same l
 txt(s, "Accuracy is not used: almost all logins are real, so a guard that never asks would look perfect.", { x: 0.6, y: 6.35, w: 11.4, h: 0.4, italic: true, color: C.accent1 });
 
 if (!(P.TP > B.TP && P.FP > B.FP && sig.mcnemar_exact_p < 0.05)) throw new Error("slides 15 to 19 say: more takeovers caught (significant), at the price of more MFA prompts. Rewrite them for these results.");
-s = add("Results and Comparison with the Baseline (1 of 2)", "We catch more thieves, but ask more real users", `STUDENT 3. On our generated data we caught ${P.TP} of ${nGen} thieves, the simple rules ${B.TP}. The price: we ask ${pc(P.false_challenge_rate, 2)} of real logins for a code, the simple rules ${pc(B.false_challenge_rate, 2)}. That is about ${more(P.FP, B.FP).replace("x", "")} times as many. On the public data it is ${VP.TP} against ${VB.TP} of ${nPub}, so this is a tie. Many people there log in for the first time, so there is no history to compare.`);
-barChart(s, { x: 0.5, y: 1.55, w: 6.8, h: 4.7, title: "Thief logins caught (%), higher is better", groups: ["Public data", "Our generated data"], series: POL.map(([name, k]) => ({ name, values: [r1(pubSet[k].detection_rate), r1(genSet[k].detection_rate)] })), colors: [C.accent2, C.accent6, C.accent5, C.accent1], max: 110, fmt: (v) => v.toFixed(1) });
+s = add("Results and Comparison with the Baseline (1 of 2)", "We catch more thieves, but ask more real users", `STUDENT 3. On our generated data we caught ${P.TP} of ${nGen} thieves, the simple rules ${B.TP}. The price: we ask ${pc(P.false_challenge_rate, 2)} of real logins for a code, the simple rules ${pc(B.false_challenge_rate, 2)}. That is about ${more(P.FP, B.FP).replace("x", "")} times as many. On the public data, for returning users, it is ${KP.TP} against ${KB.TP} of ${nKnown}, not significantly different. A first login is always asked for a code, so we compare returning users. There we ask ${pc(KP.FP / nKnownLegit)} of real logins, the model alone ${pc(KMO.FP / nKnownLegit)} and the simple rules ${pc(KB.FP / nKnownLegit)}: most of the extra questions come from the new-device rule.`);
+barChart(s, { x: 0.5, y: 1.55, w: 6.8, h: 4.7, title: "Thief logins caught (%), higher is better", groups: ["Public (returning users)", "Our generated data"], series: POL.map(([name, k]) => ({ name, values: [r1(pubSet[k].TP / nKnown), r1(genSet[k].detection_rate)] })), colors: [C.accent2, C.accent6, C.accent5, C.accent1], max: 110, fmt: (v) => v.toFixed(1) });
 txt(s, "Real logins asked for a code, lower is better", { x: 7.6, y: 1.65, w: 5.2, h: 0.4, bold: true, color: C.text2 });
-s.addTable([[h(""), h("Simple"), h("Model"), h("Rules"), h("Both")], ["Public", ...POL.map(([, k]) => pc(pubSet[k].false_challenge_rate))], ["Ours", ...POL.map(([, k]) => pc(genSet[k].false_challenge_rate, 2))]], { ...grid, fontSize: 13, x: 7.6, y: 2.15, w: 5.1, colW: [0.9, 1.05, 1.05, 1.05, 1.05], rowH: 0.5 });
-txt(s, bullets([`Our data: ${P.TP} of ${nGen} thieves against ${B.TP} (${fmtP(m.uncertainty.mcnemar_exact_p)}), with ${more(P.FP, B.FP)} as many questions to real users.`, `Public data: ${VP.TP} of ${nPub} against ${VB.TP}: a tie (${fmtP(pub.uncertainty.mcnemar_exact_p)}).`, `Blocked completely on our data: ${pc(P.block_rate_ato, 0)} of thief logins and ${pc(P.block_rate_legit, 2)} of real ones. The baseline cannot block.`], 8), { x: 7.6, y: 4.0, w: 5.1, h: 2.3, fontSize: 15 });
-txt(s, `Why so many questions on public data? ${Math.round(100 * firstShare)} in 100 real logins there are first logins, with no history.`, { x: 0.6, y: 6.45, w: 11.4, h: 0.35, fontSize: 14, italic: true, color: C.accent1 });
+s.addTable([[h(""), h("Simple"), h("Model"), h("Rules"), h("Both")], ["Public (returning)", ...POL.map(([, k]) => pc(pubSet[k].FP / nKnownLegit))], ["Ours", ...POL.map(([, k]) => pc(genSet[k].false_challenge_rate, 2))]], { ...grid, fontSize: 13, x: 7.6, y: 2.15, w: 5.1, colW: [1.5, 0.9, 0.9, 0.9, 0.9], rowH: 0.5 });
+txt(s, bullets([`Our data: ${P.TP} of ${nGen} thieves against ${B.TP} (${fmtP(m.uncertainty.mcnemar_exact_p)}), with ${more(P.FP, B.FP)} as many questions to real users.`, `Public, returning users: ${KP.TP} of ${nKnown} against ${KB.TP}, not significant (${fmtP(pKnown)}).`, `Blocked completely on our data: ${pc(P.block_rate_ato, 0)} of thief logins and ${pc(P.block_rate_legit, 2)} of real ones. The baseline cannot block.`], 8), { x: 7.6, y: 4.0, w: 5.1, h: 2.3, fontSize: 15 });
+txt(s, `A first login has no history, so it is always asked for a code: ${nFirst} thieves and ${n(nFirstLegit)} real logins on public data.`, { x: 0.6, y: 6.45, w: 12.1, h: 0.35, fontSize: 14, italic: true, color: C.accent1 });
 
 const SEEDP = [["Simple", "baseline"], ["Model", "modelonly"], ["Rules", "rulesonly"], ["Both", "proposed"]];
 const pm = (a, d = 1) => `${(100 * a.mean).toFixed(d)} ± ${(100 * a.std).toFixed(d)}`;
@@ -351,21 +362,21 @@ if (ipx.decision !== "REJECT") throw new Error("the slide 'A change we tested an
 
 // 17. discussion
 sec("Discussion and conclusion");
-s = add("Discussion, Limitations and Future Work", "What the numbers mean, and what is still missing", `STUDENT 3. Our guard works best when it knows the user's history. That is why it helps on our data and ties on the public data. It is not free: it asks more real users, and the biggest reason is the impossible travel rule. Our main limits: only ${nPub} thieves in the public test and our second dataset is generated. Next we would tune the travel rule, remember trusted devices, and add our own domain name.`);
-[["Discussion", C.accent1, ["Behaviour needs history: it helps on our data and ties on public data", `The rules added to the model: ${sgn(P.TP - MO.TP)} thieves caught, but ${sgn(P.FP - MO.FP)} real logins asked`, "The learned score can be tuned; a simple rule cannot", "Every answer has a reason people can read"]],
- ["Limitations", C.accent4, [`Only ${nPub} thieves in the public test`, "Our second dataset is generated, not real", "The new-user rule and the lockout never fire in our data; we checked them by tests and in the demo", "SES sandbox: codes go only to registered e-mails"]],
+s = add("Discussion, Limitations and Future Work", "What the numbers mean, and what is still missing", `STUDENT 3. Our guard works best when it knows the user's history. That is why it helps on our data, while on the public data, for returning users, it is not significantly different from the simple rules. It is not free: it asks more real users, and the biggest reason is the impossible travel rule. Our main limits: only ${nKnown} thieves among the public returning users (${nPub} in all) and our second dataset is generated. Next we would tune the travel rule, remember trusted devices, and add our own domain name.`);
+[["Discussion", C.accent1, ["Behaviour needs history: it helps on our data, not significantly different on public data", `The rules added to the model: ${sgn(P.TP - MO.TP)} thieves caught, but ${sgn(P.FP - MO.FP)} real logins asked`, "The learned score can be tuned; a simple rule cannot", "Every answer has a reason people can read"]],
+ ["Limitations", C.accent4, [`Only ${nKnown} thieves among public returning users (${nPub} in the test)`, "Our second dataset is generated, not real", "The new-user rule and the lockout never fire in our data; we checked them by tests and in the demo", "SES sandbox: codes go only to registered e-mails"]],
  ["Future work", C.accent3, ["Tune the impossible-travel rule", "Remember trusted devices with a cookie", "Own domain name: https all the way", "Codes by app or SMS", "Secrets Manager and a second NAT gateway"]]].forEach(([a, c, items], i) => {
   const x = 0.6 + i * 4.1; card(s, x, 1.6, 3.9, 5.0);
   txt(s, a, { x: x + 0.35, y: 1.85, w: 3.2, h: 0.45, fontSize: 22, bold: true, color: c }); txt(s, bullets(items, 10), { x: x + 0.35, y: 2.5, w: 3.3, h: 4.0 });
 });
 
 // 18. conclusion
-s = add("Conclusion", "A working login guard, live on AWS", `STUDENT 1. To finish: we built a login guard that really works on AWS, and it grew by itself under load. On our data it caught ${P.TP} of ${nGen} thieves against ${B.TP}. It costs more questions to real users, and on public data it is a tie. Every answer comes with a reason. Thank you. We are ready for your questions.`);
+s = add("Conclusion", "A working login guard, live on AWS", `STUDENT 1. To finish: we built a login guard that really works on AWS, and it grew by itself under load. On our data it caught ${P.TP} of ${nGen} thieves against ${B.TP}. It costs more questions to real users, and on public data, for returning users, it is not significantly different from the simple rules. Every answer comes with a reason. Thank you. We are ready for your questions.`);
 [[pc(P.detection_rate), `of thieves caught on our data, against ${pc(B.detection_rate)} for simple rules`, C.accent1], [pc(P.false_challenge_rate, 2), `of real logins asked for a code, against ${pc(B.false_challenge_rate, 2)}: the price we pay`, C.accent2], ["2 → 4", `servers under load, with 0 errors in ${n(scale.total.ok)} logins`, C.accent3]].forEach(([a, t, c], i) => {
   const x = 0.6 + i * 4.1; card(s, x, 1.7, 3.9, 2.3);
   txt(s, a, { x: x + 0.35, y: 1.9, w: 3.3, h: 0.9, fontSize: 40, bold: true, color: c, valign: "middle" }); txt(s, t, { x: x + 0.35, y: 2.85, w: 3.3, h: 1.0 });
 });
-txt(s, bullets(["We met our objectives: score every login, compare fairly, run it on AWS.", `On public data our guard and the simple rules are a tie (${VP.TP} against ${VB.TP} of ${nPub}).`, "Our guard adds a score we can adjust, a block, a lockout and a reason for every answer."], 10), { x: 0.6, y: 4.5, w: 12, h: 1.5, fontSize: 18 });
+txt(s, bullets(["We met our objectives: score every login, compare fairly, run it on AWS.", `Public data, returning users: not significantly different from the simple rules (${KP.TP} against ${KB.TP} of ${nKnown}).`, "Our guard adds a score we can adjust, a block, a lockout and a reason for every answer."], 10), { x: 0.6, y: 4.5, w: 12, h: 1.5, fontSize: 18 });
 txt(s, "Thank you. Any questions?", { x: 0.6, y: 6.2, w: 11.4, h: 0.5, fontSize: 22, bold: true, color: C.text2 });
 
 // 19. references
